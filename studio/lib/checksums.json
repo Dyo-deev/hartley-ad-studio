@@ -1,0 +1,130 @@
+{
+ "models/animatediff-lightning-4step/animatediff_lightning_4step_diffusers.safetensors": {
+  "size": 907702248,
+  "sha256": "8f3330914edd8fc2ee5659e6944323858feb0ec21cc913789202d043f69b5e17"
+ },
+ "models/clip-vit-h-image-encoder/models/image_encoder/config.json": {
+  "size": 560,
+  "sha256": "625d37b31afbf2f0792a87846b3654ee23f20568409e35b78a1f795b04e1a7a1"
+ },
+ "models/clip-vit-h-image-encoder/models/image_encoder/model.safetensors": {
+  "size": 2528373448,
+  "sha256": "6ca9667da1ca9e0b0f75e46bb030f7e011f44f86cbfb8d5a36590fcd7507b030"
+ },
+ "models/depth-anything-v2-small/config.json": {
+  "size": 950,
+  "sha256": "c56698d3643dde1f83ea2212759e6b31a22b8f827246a36dd007ee8a22b3ff75"
+ },
+ "models/depth-anything-v2-small/model.safetensors": {
+  "size": 99173660,
+  "sha256": "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70"
+ },
+ "models/depth-anything-v2-small/preprocessor_config.json": {
+  "size": 775,
+  "sha256": "d41175c0d889477ca8fc67191e540faef14baf6275157b3fdecf78469e6bbf84"
+ },
+ "models/faster-whisper-base.en/config.json": {
+  "size": 2227,
+  "sha256": "f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb"
+ },
+ "models/faster-whisper-base.en/model.bin": {
+  "size": 145216508,
+  "sha256": "2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef"
+ },
+ "models/faster-whisper-base.en/tokenizer.json": {
+  "size": 2128466,
+  "sha256": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df"
+ },
+ "models/faster-whisper-base.en/vocabulary.txt": {
+  "size": 422309,
+  "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
+ },
+ "models/ip-adapter-plus-face-sd15/models/ip-adapter-plus-face_sd15.safetensors": {
+  "size": 98183288,
+  "sha256": "1c9edc21af6f737dc1d6e0e734190e976cfacf802d6b024b77aa3be922f7569b"
+ },
+ "models/kokoro-v1.0/kokoro-v1.0.onnx": {
+  "size": 325532387,
+  "sha256": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"
+ },
+ "models/kokoro-v1.0/voices-v1.0.bin": {
+  "size": 28214398,
+  "sha256": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"
+ },
+ "models/lcm-lora-sd15/pytorch_lora_weights.safetensors": {
+  "size": 134621556,
+  "sha256": "8f90d840e075ff588a58e22c6586e2ae9a6f7922996ee6649a7f01072333afe4"
+ },
+ "models/opencv-yunet-sface/face_detection_yunet_2023mar.onnx": {
+  "size": 232589,
+  "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+ },
+ "models/opencv-yunet-sface/face_recognition_sface_2021dec.onnx": {
+  "size": 38696353,
+  "sha256": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"
+ },
+ "models/qwen3-4b-instruct-2507-q4km/Qwen3-4B-Instruct-2507-Q4_K_M.gguf": {
+  "size": 2497281120,
+  "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+ },
+ "models/realistic-vision-v5.1/Realistic_Vision_V5.1_fp16-no-ema.safetensors": {
+  "size": 2132625894,
+  "sha256": "99a75a901f4fec732056930a89fa34cf360f6f72d75ce5bf333ddf82adf8dd2a"
+ },
+ "models/sd-vae-ft-mse/config.json": {
+  "size": 547,
+  "sha256": "92d3dfb746fca211a2c9e019e285f8597412211728dce3c5bcf4eda0f2d62e7e"
+ },
+ "models/sd-vae-ft-mse/diffusion_pytorch_model.safetensors": {
+  "size": 334643276,
+  "sha256": "a1d993488569e928462932c8c38a0760b874d166399b14414135bd9c42df5815"
+ },
+ "models/sd15-config/feature_extractor/preprocessor_config.json": {
+  "size": 342,
+  "sha256": "2a1da83b5e1032aaeef397552ddb408dca0d8cd1dc58f61bf6abf38d6f33a0a2"
+ },
+ "models/sd15-config/model_index.json": {
+  "size": 541,
+  "sha256": "e2f6f22e274374010aec30c79eb2d6e53fff4a36ac0225523a92cb2d41a83347"
+ },
+ "models/sd15-config/scheduler/scheduler_config.json": {
+  "size": 308,
+  "sha256": "699cce92eb7c122e2eb7dfdea78e6187fda76a5ed4a8e42319b85610e620e091"
+ },
+ "models/sd15-config/text_encoder/config.json": {
+  "size": 617,
+  "sha256": "845df614cb9327ae7bbea027316246fae917827407da6df13572e41b5f93b4cc"
+ },
+ "models/sd15-config/tokenizer/merges.txt": {
+  "size": 524619,
+  "sha256": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"
+ },
+ "models/sd15-config/tokenizer/special_tokens_map.json": {
+  "size": 472,
+  "sha256": "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac"
+ },
+ "models/sd15-config/tokenizer/tokenizer_config.json": {
+  "size": 806,
+  "sha256": "00439066fcba73de57644cf41e4e3b9f2dbb09d7f3fc2005898ba52399045882"
+ },
+ "models/sd15-config/tokenizer/vocab.json": {
+  "size": 1059962,
+  "sha256": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"
+ },
+ "models/sd15-config/unet/config.json": {
+  "size": 743,
+  "sha256": "78f474de6bab3d893868f37be97b636ae65c0df3073ed3256ca458ff599b5f96"
+ },
+ "models/sd15-config/vae/config.json": {
+  "size": 547,
+  "sha256": "786a7d21647ddea6a04b9675c03d3cb45e90a2f3c6da5fbda2c54ade040036de"
+ },
+ "models/font-poppins/Poppins-Bold.ttf": {
+  "size": 155996,
+  "sha256": "983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c"
+ },
+ "models/font-poppins/Poppins-ExtraBold.ttf": {
+  "size": 154836,
+  "sha256": "f2ab17c1a63a0ecc12c2461848fc8a469395e3cd2d641803e889c643d9f958e1"
+ }
+}
