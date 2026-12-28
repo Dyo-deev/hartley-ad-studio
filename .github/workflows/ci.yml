@@ -1,0 +1,52 @@
+name: CI
+
+# Free for public repositories: standard GitHub-hosted runners, CPU only. No AI generation runs here by design;
+# this checks code quality, builds, engine tests and the model registry.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'   # weekly: confirms pinned model URLs and sizes still match upstream
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Engine and legacy tests
+        run: npm test
+      - name: Python syntax (AI worker)
+        run: python -m py_compile studio/py/*.py
+      - name: Generated model docs are in sync with the registry
+        run: |
+          node scripts/gen-model-docs.mjs
+          git diff --exit-code docs/MODELS.md
+      - name: Build
+        run: npm run build
+
+  verify-registry:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify every pinned model URL, size and licence record (HEAD requests only)
+        run: node scripts/verify-registry.mjs
