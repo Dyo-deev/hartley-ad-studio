@@ -9,7 +9,13 @@
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "typecheck": "tsc -b --pretty false",
     "assets:ffmpeg": "node scripts/copy-ffmpeg.mjs",
-    "postinstall": "node scripts/copy-ffmpeg.mjs"
+    "postinstall": "node scripts/copy-ffmpeg.mjs",
+    "test": "node --test studio/test/engine.test.mjs",
+    "studio": "node studio/server.mjs",
+    "studio:setup": "node scripts/studio-setup.mjs",
+    "studio:test": "node --test studio/test/engine.test.mjs",
+    "studio:e2e": "node scripts/studio-e2e.mjs",
+    "studio:verify": "node scripts/verify-registry.mjs"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.6",
