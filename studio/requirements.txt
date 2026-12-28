@@ -1,0 +1,23 @@
+# Python AI worker dependencies (tested with Python 3.12, CPU build of PyTorch).
+# Install with: npm run studio:setup   (creates a virtual environment and installs these)
+--extra-index-url https://download.pytorch.org/whl/cpu
+accelerate==1.16.0
+av==19.1.0
+ctranslate2==4.9.5
+diffusers==0.43.0
+faster-whisper==1.2.1
+huggingface_hub==2.8.0
+ImageIO==2.39.0
+kokoro-onnx==0.7.0
+numpy==2.5.5
+onnxruntime==1.32.0
+opencv-python-headless==5.1.0.95
+peft==0.22.0
+pillow==13.0.0
+safetensors==0.8.0
+scipy==1.18.1
+soundfile==0.14.0
+tokenizers==0.23.3
+torch==2.16.0
+torchvision==0.29.2
+transformers==5.27.1
