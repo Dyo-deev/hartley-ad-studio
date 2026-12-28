@@ -1,0 +1,52 @@
+Machine: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz, 4 threads, 7936 MB RAM, GPU: none
+PASS  capability image available
+PASS  capability motion available
+PASS  capability tts available
+PASS  capability render available
+PASS  capability qc available
+Project p_2648ed34
+PASS  production finished
+
+Plan by: llm  "Dawn at the Harbour"  mode=emotional
+PASS  script has scenes with narration  (4 scenes)
+  1. [close-up/push_in] "He came back today. The sea gave him nothing. But they waited."
+     Elias stands at the end of the pier, wind brushing his coat, fog rolling in behind him.
+  2. [wide shot/pan_left] "No speeches. No fanfare. Just the space between breaths."
+     People on the pier slowly lower their heads, hands resting on rail, eyes on the water.
+  3. [medium shot/pull_out] "He once caught a single fish. But it taught the town how to wait."
+     Old photograph fades into the frame: Elias in a small boat, fishing line still in the water.
+  4. [over-the-shoulder/orbit_right] "He didn’t need thanks. He just needed to be seen."
+     Elias sits on the pier steps, eyes on the water, sunlight rising slowly over the sea.
+PASS  every scene has a real generated image
+PASS  every scene has a camera-move clip
+PASS  every scene has voice audio
+PASS  music bed exists  (procedural synthesis (non-neural))
+PASS  a render exists  (assets/renders/r1-tiktok.mp4)
+PASS  ffprobe: H.264  (1080x1920 30/1)
+PASS  ffprobe: 9:16 vertical
+PASS  ffprobe: has AAC audio  (48000 Hz 2ch)
+PASS  ffprobe: duration plausible  (19.0 s)
+
+Quality report: passed (100%)  All automated checks passed.
+  PASS  Resolution 1080x1920 (9:16) - 1080x1920
+  PASS  H.264 video, yuv420p - h264 High yuv420p
+  PASS  Frame rate 30 fps - 30.00 fps
+  PASS  AAC stereo audio at 48 kHz - aac 2ch 48000 Hz
+  PASS  Length suitable for TikTok (5 s to 3 min) - 19.0 s
+  PASS  Rendered length matches the timeline - file 18.98 s, timeline 18.98 s
+  PASS  No black frames in the body of the video - none found
+  PASS  No frozen picture - picture moves throughout
+  PASS  Loudness near -14 LUFS (TikTok-friendly) - -14.1 LUFS integrated, loudness range 1.3 LU
+  PASS  No clipping (true peak below -1 dBTP) - -1.5 dBTP
+  PASS  No unintended silence - audio is continuous
+  PASS  Faces present, single and sharp where expected - 4 scenes inspected
+  PASS  Characters keep the same face across scenes - scene 1: 0.612, scene 3: 0.645, scene 4: 0.663
+  PASS  Generated voice is intelligible (heard back by speech recognition) - 100% / 100% / 100% / 100%
+  PASS  Captions are readable - words per second per scene within limits
+  N/A   Lip-sync - Not applicable: all speech is voice-over; no character is shown speaking. No lip-sync engine runs on this hardware.
+  PASS  Continuity locks applied (appearance, wardrobe, place, time, weather) - Every scene prompt is built from the same character, location and time-of-day records.
+  scene 1: warn 48.84% of the frame is crushed black.
+PASS  quality report produced
+
+17/17 checks passed in 16.0 min.
+Video: /workspace/homes/24774ac358fb788fb717a7d2/.cache/cloud-ultra-studio/data/projects/p_2648ed34/assets/renders/r1-tiktok.mp4

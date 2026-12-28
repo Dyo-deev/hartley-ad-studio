@@ -1,0 +1,51 @@
+Machine: Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz, 4 threads, 7936 MB RAM, GPU: none
+PASS  capability image available
+PASS  capability motion available
+PASS  capability tts available
+PASS  capability render available
+PASS  capability qc available
+Project p_be69dab5
+PASS  production finished
+
+Plan by: llm  "The Book That Writes Tomorrow"  mode=mystery
+PASS  script has scenes with narration  (3 scenes)
+  1. [medium shot/push_in] "She finds a book in the back corner. Her handwriting. Written for tomorrow."
+     Mira stands in the dimly lit central library, holding a thin, leather-bound book with her own handwriting on the cover.
+  2. [close-up/pan_right] "The pages list events: a storm, a fire, a man in red. All match tomorrow’s forecast."
+     Close-up of the book’s pages: storm, fire, a red coat in a corner of the room.
+  3. [medium shot/orbit_left] "She opens the final page. Her own name. Written in red. Tomorrow. Already happened."
+     Mira stares at the book’s final page, her name in red ink, the date already printed in tomorrow’s format.
+PASS  every scene has a real generated image
+PASS  every scene has a camera-move clip
+PASS  every scene has voice audio
+PASS  music bed exists  (procedural synthesis (non-neural))
+PASS  a render exists  (assets/renders/r1-draft.mp4)
+PASS  ffprobe: H.264  (540x960 30/1)
+PASS  ffprobe: 9:16 vertical
+PASS  ffprobe: has AAC audio  (48000 Hz 2ch)
+PASS  ffprobe: duration plausible  (16.3 s)
+
+Quality report: passed-with-notes (97%)  Passed with 1 note(s): Resolution 1080x1920 (9:16).
+  WARN  Resolution 1080x1920 (9:16) - 540x960 (draft size, not TikTok full resolution)
+  PASS  H.264 video, yuv420p - h264 Constrained Baseline yuv420p
+  PASS  Frame rate 30 fps - 30.00 fps
+  PASS  AAC stereo audio at 48 kHz - aac 2ch 48000 Hz
+  PASS  Length suitable for TikTok (5 s to 3 min) - 16.3 s
+  PASS  Rendered length matches the timeline - file 16.33 s, timeline 16.33 s
+  PASS  No black frames in the body of the video - none found
+  PASS  No frozen picture - picture moves throughout
+  PASS  Loudness near -14 LUFS (TikTok-friendly) - -14.1 LUFS integrated, loudness range 1.6 LU
+  PASS  No clipping (true peak below -1 dBTP) - -1.5 dBTP
+  PASS  No unintended silence - audio is continuous
+  PASS  Faces present, single and sharp where expected - 3 scenes inspected
+  PASS  Characters keep the same face across scenes - scene 1: 0.548, scene 2: 0.561, scene 3: 0.576
+  PASS  Generated voice is intelligible (heard back by speech recognition) - 100% / 100% / 100%
+  PASS  Captions are readable - words per second per scene within limits
+  N/A   Lip-sync - Not applicable: all speech is voice-over; no character is shown speaking. No lip-sync engine runs on this hardware.
+  PASS  Continuity locks applied (appearance, wardrobe, place, time, weather) - Every scene prompt is built from the same character, location and time-of-day records.
+  scene 1: warn 41.77% of the frame is crushed black.
+  scene 2: warn 49.32% of the frame is crushed black.
+PASS  quality report produced
+
+17/17 checks passed in 0.7 min.
+Video: /workspace/homes/24774ac358fb788fb717a7d2/.cache/cloud-ultra-studio/data/projects/p_be69dab5/assets/renders/r1-draft.mp4
