@@ -1146,9 +1146,10 @@ input[type='range']:disabled {
 }
 
 .float-chip.chip-c {
-  bottom: 9%;
-  right: -4px;
-  transform: rotate(2deg);
+  bottom: 13%;
+  left: -6px;
+  right: auto;
+  transform: rotate(-2deg);
 }
 
 .how-strip {
@@ -4974,7 +4975,8 @@ input[type='range']:disabled {
   }
 
   .float-chip.chip-c {
-    right: 12px;
+    left: 4px;
+    bottom: 11%;
   }
 
   .how-strip {

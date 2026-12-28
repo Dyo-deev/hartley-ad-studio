@@ -187,6 +187,48 @@ interface PreparedClip {
   duration: number;
 }
 
+/**
+ * Load the ffmpeg.wasm worker without letting a stalled network request hang
+ * forever. Cancelling rejects immediately, and a slow load gives a clear error
+ * so the user can retry. The worker is terminated on timeout to free resources.
+ */
+async function loadEngine(ffmpeg: FFmpeg, signal: AbortSignal | undefined, logTail: () => string): Promise<void> {
+  const timeoutMs = 60000;
+  let timer = 0;
+  let onAbort: (() => void) | null = null;
+  const loadPromise = ffmpeg.load({
+    coreURL: publicUrl('ffmpeg/ffmpeg-core.js'),
+    wasmURL: publicUrl('ffmpeg/ffmpeg-core.wasm'),
+    classWorkerURL: publicUrl('ffmpeg/worker/worker.js'),
+  });
+  try {
+    await Promise.race([
+      loadPromise,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => {
+          try {
+            ffmpeg.terminate();
+          } catch {
+            // The worker may already be gone.
+          }
+          reject(
+            new ExportError(
+              'The video engine took too long to start. Check your connection, then tap Export again.',
+              logTail(),
+            ),
+          );
+        }, timeoutMs);
+        onAbort = () => reject(new ExportCancelledError());
+        if (signal?.aborted) onAbort();
+        else signal?.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 async function runFFmpeg(
   project: Project,
   clips: PreparedClip[],
@@ -226,13 +268,10 @@ async function runFFmpeg(
   try {
     report(onProgress, 4, 'Loading the video engine (about 31 MB, once per visit)…');
     try {
-      await ffmpeg.load({
-        coreURL: publicUrl('ffmpeg/ffmpeg-core.js'),
-        wasmURL: publicUrl('ffmpeg/ffmpeg-core.wasm'),
-        classWorkerURL: publicUrl('ffmpeg/worker/worker.js'),
-      });
+      await loadEngine(ffmpeg, signal, () => logTail.slice(-12).join('\n'));
     } catch (error) {
       failIfAborted();
+      if (error instanceof ExportError) throw error;
       throw new ExportError(
         'The video engine could not start. Check your connection, reload the page, then try again.',
         technicalTail(logTail, error),
