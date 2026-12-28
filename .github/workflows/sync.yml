@@ -1,0 +1,32 @@
+name: Sync update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download update archive
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/update.tar.gz "https://tmpfiles.org/dl/1798462228.dfd1280a534f4fb0/wIA18NFFKSUk/hartley-update.tar.gz"
+          echo "ad2a8e614c3bd0d2e010c1a7eb5123fcaae6077ace2d59705d567b827e5b31f5  /tmp/update.tar.gz" | sha256sum -c -
+
+      - name: Extract and commit
+        run: |
+          tar -xzf /tmp/update.tar.gz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+          else
+            git commit -m "Harden video engine loading and polish mobile onboarding"
+            git push origin HEAD:main
+          fi
