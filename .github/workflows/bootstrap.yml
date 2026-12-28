@@ -1,0 +1,35 @@
+name: Bootstrap source
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - bootstrap-trigger.txt
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download source archive
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 -o /tmp/source.tar.gz "https://tmpfiles.org/dl/1798461619.24fac6320113c243/wBAW8ZIVJzpC/hartley-source.tar.gz"
+          echo "1f6a55c6614ce5641f551a478fe68db5b74618f23242838a236d500d179242a9  /tmp/source.tar.gz" | sha256sum -c -
+
+      - name: Extract and commit source
+        run: |
+          tar -xzf /tmp/source.tar.gz -C .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to import"
+          else
+            git commit -m "Import Hartley Ad Studio source"
+            git push origin HEAD:main
+          fi
