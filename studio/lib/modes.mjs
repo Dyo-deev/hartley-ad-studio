@@ -56,9 +56,9 @@ export function getMode(id) {
   return m;
 }
 
-/** Scene count for a target duration (each scene is one image with a camera move and its voice-over). */
+/** Scene count for a target duration (each scene is one shot with its voice-over). */
 export function sceneCountFor(durationSec, m) {
-  return Math.max(3, Math.min(10, Math.round(durationSec / m.sceneSec)));
+  return Math.max(durationSec < 8 ? 2 : 3, Math.min(18, Math.round(durationSec / m.sceneSec)));
 }
 
 /** Voice library metadata derived from Kokoro voice ids. */
