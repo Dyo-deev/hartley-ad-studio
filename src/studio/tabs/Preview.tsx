@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { mediaUrl } from '../api';
 import { Icon, fmtTime } from '../ui';
 import type { AudioClip, Timeline } from '../types';
+import { captionAt } from './timeline-lib';
 
 export interface PreviewApi { time: number; playing: boolean; play: () => void; pause: () => void; seek: (t: number) => void; toggle: () => void }
 
 /**
- * Approximate in-browser preview: sequences the scene clips and plays their voice, sound-effect and music files on one
- * shared clock. No transitions, grading, captions or ducking: Render gives the exact result.
+ * Preview in the browser: plays the scene clips with their voice, effects and music on one shared clock and shows
+ * captions and text. Transitions, colours and the final sound mix are only in the exported file.
  */
 export function usePreview(projectId: string, tl: Timeline, onFrame?: (t: number) => void) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -118,17 +119,32 @@ export function usePreview(projectId: string, tl: Timeline, onFrame?: (t: number
   return { videoRef, stillRef, api };
 }
 
-export function PreviewPlayer({ videoRef, stillRef, api, duration }: { videoRef: React.RefObject<HTMLVideoElement | null>; stillRef: React.RefObject<HTMLImageElement | null>; api: PreviewApi; duration: number }) {
+const SIZE: Record<string, number> = { small: 0.7, medium: 1, large: 1.45 };
+
+function Overlay({ tl, time }: { tl: Timeline; time: number }) {
+  const cap = captionAt(tl, time);
+  const S = tl.settings;
+  return (
+    <div className="pv-over" aria-hidden="true">
+      {cap && <p className={`pv-cap ${S.captionPosition || 'low'}`}>{cap.words.map((w, i) => <span key={i} style={(S.captionStyle === 'word-pop' ? i === cap.active : S.captionStyle === 'karaoke' && i <= cap.active) ? { color: S.captionAccent } : undefined}>{w} </span>)}</p>}
+      {tl.tracks.text.filter((t) => time >= t.start && time < t.start + t.duration).map((t) => <p key={t.id} className={`pv-text ${t.look}`} style={{ top: `${t.y * 100}%`, color: t.color, fontSize: `${7.2 * (SIZE[t.size] || 1)}cqw` }}><span>{t.text}</span></p>)}
+    </div>
+  );
+}
+
+export function PreviewPlayer({ videoRef, stillRef, api, tl }: { videoRef: React.RefObject<HTMLVideoElement | null>; stillRef: React.RefObject<HTMLImageElement | null>; api: PreviewApi; tl: Timeline }) {
+  const duration = tl.duration;
   return (
     <div className="pv">
       <div className="pv-frame">
         <video ref={videoRef} muted playsInline preload="auto" />
         <img ref={stillRef} alt="" style={{ display: 'none' }} />
+        <Overlay tl={tl} time={api.time} />
       </div>
       <div className="pv-bar">
-        <button className="btn primary" onClick={api.toggle} aria-label={api.playing ? 'Pause preview' : 'Play preview'}><Icon name={api.playing ? 'pause' : 'play'} /></button>
+        <button className="btn primary" onClick={api.toggle} aria-label={api.playing ? 'Pause' : 'Play'}><Icon name={api.playing ? 'pause' : 'play'} /></button>
+        <input type="range" min={0} max={Math.max(0.1, duration)} step={0.05} value={Math.min(api.time, duration)} onChange={(e) => api.seek(Number(e.target.value))} aria-label="Position" />
         <span className="pv-time">{fmtTime(api.time)} / {fmtTime(duration)}</span>
-        <input type="range" min={0} max={Math.max(0.1, duration)} step={0.05} value={Math.min(api.time, duration)} onChange={(e) => api.seek(Number(e.target.value))} aria-label="Preview position" />
       </div>
     </div>
   );
