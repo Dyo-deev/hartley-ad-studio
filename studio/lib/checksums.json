@@ -1,8 +1,4 @@
 {
- "models/animatediff-lightning-4step/animatediff_lightning_4step_diffusers.safetensors": {
-  "size": 907702248,
-  "sha256": "8f3330914edd8fc2ee5659e6944323858feb0ec21cc913789202d043f69b5e17"
- },
  "models/clip-vit-h-image-encoder/models/image_encoder/config.json": {
   "size": 560,
   "sha256": "625d37b31afbf2f0792a87846b3654ee23f20568409e35b78a1f795b04e1a7a1"
@@ -39,6 +35,18 @@
   "size": 422309,
   "sha256": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
  },
+ "models/fastwan2.2-ti2v-5b/FastWan2.2-TI2V-5B-q8_0.gguf": {
+  "size": 5412844128,
+  "sha256": "b62f50ff87c4dfa2910c6883d45015e05b709366581698b302e259e7f25c9208"
+ },
+ "models/font-poppins/Poppins-Bold.ttf": {
+  "size": 155996,
+  "sha256": "983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c"
+ },
+ "models/font-poppins/Poppins-ExtraBold.ttf": {
+  "size": 154836,
+  "sha256": "f2ab17c1a63a0ecc12c2461848fc8a469395e3cd2d641803e889c643d9f958e1"
+ },
  "models/ip-adapter-plus-face-sd15/models/ip-adapter-plus-face_sd15.safetensors": {
   "size": 98183288,
   "sha256": "1c9edc21af6f737dc1d6e0e734190e976cfacf802d6b024b77aa3be922f7569b"
@@ -55,6 +63,18 @@
   "size": 134621556,
   "sha256": "8f90d840e075ff588a58e22c6586e2ae9a6f7922996ee6649a7f01072333afe4"
  },
+ "models/mediapipe-face-landmarker/face_landmarker.task": {
+  "size": 3758596,
+  "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+ },
+ "models/musetalk-1.5/unet.safetensors": {
+  "size": 1699979043,
+  "sha256": "12d1e2f496bc91e4db8c989cffa8aa94b3d6a7098ab9d80ba92a1f38cce362f2"
+ },
+ "models/musetalk-1.5/whisper_encoder.safetensors": {
+  "size": 16423174,
+  "sha256": "c04baf7220bbc73393eeba74b6224398ce56caad60e4e0a0f4c28af3180836d3"
+ },
  "models/opencv-yunet-sface/face_detection_yunet_2023mar.onnx": {
   "size": 232589,
   "sha256": "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
@@ -67,9 +87,17 @@
   "size": 2497281120,
   "sha256": "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
  },
+ "models/realesrgan-general-x4v3/realesr-general-x4v3.pth": {
+  "size": 4885111,
+  "sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292"
+ },
  "models/realistic-vision-v5.1/Realistic_Vision_V5.1_fp16-no-ema.safetensors": {
   "size": 2132625894,
   "sha256": "99a75a901f4fec732056930a89fa34cf360f6f72d75ce5bf333ddf82adf8dd2a"
+ },
+ "models/rife-4.25-lite/rife_v425lite.onnx": {
+  "size": 22677513,
+  "sha256": "702802d0862ab78f2d72133c6bc3768e7e89b81756f7cd51d1055a2fe3d06577"
  },
  "models/sd-vae-ft-mse/config.json": {
   "size": 547,
@@ -119,12 +147,24 @@
   "size": 547,
   "sha256": "786a7d21647ddea6a04b9675c03d3cb45e90a2f3c6da5fbda2c54ade040036de"
  },
- "models/font-poppins/Poppins-Bold.ttf": {
-  "size": 155996,
-  "sha256": "983676516167748b74de6f4771fb384c664fd913acb8b471122ecacf5da5ea6c"
+ "models/taew2.2/taew2_2.safetensors": {
+  "size": 22848048,
+  "sha256": "b84609b2a133d48434bd9636bfcb44bf05168dc436e2d3cecf26256faa1f5325"
  },
- "models/font-poppins/Poppins-ExtraBold.ttf": {
-  "size": 154836,
-  "sha256": "f2ab17c1a63a0ecc12c2461848fc8a469395e3cd2d641803e889c643d9f958e1"
+ "models/umt5-xxl-encoder/umt5-xxl-encoder-Q4_K_M.gguf": {
+  "size": 3655145312,
+  "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40"
+ },
+ "models/wan2.2-text-tokenizer/tokenizer.json": {
+  "size": 16837459,
+  "sha256": "20a46ac256746594ed7e1e3ef733b83fbc5a6f0922aa7480eda961743de080ef"
+ },
+ "models/wan2.2-vae/Wan2.2_VAE.safetensors": {
+  "size": 1409400960,
+  "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
+ },
+ "models/taesd/diffusion_pytorch_model.safetensors": {
+  "size": 9793292,
+  "sha256": "db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549"
  }
 }
