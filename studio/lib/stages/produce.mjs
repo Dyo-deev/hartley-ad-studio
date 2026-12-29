@@ -2,7 +2,9 @@
  * The automatic run from idea to finished video. Finished work is reused, so it can continue after a stop, an error or a
  * restart. A scene that fails is reported and skipped; the other scenes are still made.
  */
+import { fontModelsFor } from '../captions.mjs';
 import { MODEL_SETS } from '../needs.mjs';
+import { MOST_PICTURES } from './pictures.mjs';
 import { SLOWEST, estimateSeconds, planClip } from '../video-specs.mjs';
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { status });
@@ -60,7 +62,7 @@ export const produceStage = {
     if (kinds.has('photo-video')) add(this.modelsFor('pictureVideo'));
     if (kinds.has('camera-move')) add([...MODEL_SETS.picture, ...MODEL_SETS.depth]);
     if (plan?.scenes.some((s) => needsPicture(s) && !s.image?.uploaded)) add([...MODEL_SETS.picture, ...(plan.characters.length ? MODEL_SETS.face : [])]);
-    if (brief.captions) need.add('font-poppins');
+    if (brief.captions) add(fontModelsFor(brief.language));
     return [...need];
   },
 
@@ -123,8 +125,13 @@ export const produceStage = {
         const again = (s) => redo.has(s.id) && s.visualKind !== 'ai-video';
         await eachScene((s) => needsPicture(s) && !s.image?.uploaded && (!s.image?.path || s.image.stale || again(s)), (s) => this.sceneImage(pid, s.id, { ctl, seedOffset: again(s) ? 1000 + (s.image?.versions?.length || 0) * 77 : 0 }));
         if (!this.modelsOk(['opencv-yunet-sface']) || !this.store.get(pid).plan.scenes.some((s) => needsPicture(s) && s.image && !s.image.uploaded && !s.image.check)) return;
-        await this.checkImages(pid, { ctl });
-        if (autoFix) await eachScene((s) => needsPicture(s) && s.image?.check?.issues?.length && (s.image.versions?.length || 1) < 2, (s) => this.sceneImage(pid, s.id, { ctl, seedOffset: 500 }));
+        for (;;) { // check, draw the faulty ones again from another starting point, check those, and so on
+          await this.checkImages(pid, { ctl });
+          const faulty = (s) => autoFix && needsPicture(s) && !s.image?.uploaded && s.image?.check?.issues?.length && (s.image.versions?.length || 1) < MOST_PICTURES;
+          if (!this.store.get(pid).plan.scenes.some(faulty)) break;
+          await eachScene(faulty, (s) => this.sceneImage(pid, s.id, { ctl, seedOffset: 500 * (s.image.versions?.length || 1) }));
+        }
+        this.keepBestPictures(pid);
       });
       await stage('clips', () => eachScene((s) => redo.has(s.id) || this.clipPending(this.store.get(pid), s) || this.lipsPending(s), (s) => this.sceneClip(pid, s.id, { ctl, again: redo.has(s.id) }), () => 1 + this.helpers.helpers.size));
       await stage('sound', () => this.soundBed(pid, { ctl }));

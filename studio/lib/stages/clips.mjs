@@ -5,7 +5,7 @@
  */
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FFMPEG } from '../config.mjs';
-import { videoPrompt } from '../director.mjs';
+import { videoPrompt } from '../prompts.mjs';
 import { SLOWEST, VIDEO_FPS, VIDEO_KINDS, VIDEO_QUALITIES, estimateSeconds, planClip } from '../video-specs.mjs';
 import { MODEL_SETS, NEED } from '../needs.mjs';
 
@@ -72,7 +72,7 @@ export const clipStage = {
         const dir = `assets/scenes/${sid}`;
         const stamp = `${plan.quality}-${takes + 1}-${Date.now().toString(36)}`;
         mkdirSync(this.store.assetPath(pid, dir), { recursive: true });
-        const prompt = videoPrompt(cur.plan, s, cur.brief);
+        const prompt = videoPrompt(cur.plan, s, cur.brief, { lips: this.lipsReady() });
         const raw = `${dir}/video-${stamp}.mp4`; const poster = `${dir}/video-${stamp}.jpg`;
         const res = await this._py(ctx, 'video.generate', { prompt, width: q.width, height: q.height, frames: plan.frames, parts: plan.parts, seed, fps: VIDEO_FPS, out: this.store.assetPath(pid, raw), poster: this.store.assetPath(pid, poster),
           image: fromPicture ? this.store.assetPath(pid, s.image.path) : undefined, workdir: this.store.assetPath(pid, 'assets/tmp/video') });

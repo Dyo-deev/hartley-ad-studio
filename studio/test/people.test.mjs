@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { against, ageIn, describe, looks, mistaken, noun, person, withoutNames } from '../lib/people.mjs';
-import { characterPrompt, makeBrief, normalizePlan, scenePrompt, videoPrompt } from '../lib/director.mjs';
+import { makeBrief, normalizePlan } from '../lib/director.mjs';
+import { characterPrompt, scenePrompt, videoPrompt } from '../lib/prompts.mjs';
 
 const elias = person({ name: 'Elias Thorne', role: 'fisherman', kind: 'person', gender: 'male', age: 72, appearance: '70s, white-streaked grey hair, weathered face', wardrobe: 'blue woollen coat' });
 const bruno = person({ name: 'Bruno', role: 'dog', kind: 'animal', gender: 'male', age: 4, appearance: 'golden retriever', wardrobe: 'red collar' });
@@ -97,4 +98,22 @@ test('somebody who is named in the description is in the scene, also when the wr
   const plan = normalizePlan({ title: 'x', logline: 'x', locations: [], music: 'calm', characters: [person({ name: 'Mira Klein', age: 72 }), person({ name: 'Leo', gender: 'male', age: 17 })], scenes: [scene('Mira kneads the dough'), scene('Admiral ships on a wall, leopard print')] }, makeBrief({ idea: 'A bakery' }), 'llm');
   assert.deepEqual(plan.scenes.map((s) => s.characterIds), [['c1'], []]);
   assert.deepEqual(plan.scenes.map((s) => s.visualKind), ['photo-video', 'ai-video']);
+});
+
+test('pictures: in a scene with lip-sync every speaker has to be sharp and has to look at the camera', async () => {
+  const { pictureIssues } = await import('../lib/stages/pictures.mjs');
+  const plan = { characters: [{ id: 'c1', kind: 'person' }, { id: 'c2', kind: 'person' }, { id: 'c3', kind: 'animal' }] };
+  const face = (x, sharpness, turn = 0.04, areaPct = 6) => ({ x, sharpness, turn, areaPct });
+  const picture = (...faces) => ({ faces: [...faces].sort((a, b) => b.areaPct - a.areaPct), sharpness: 60, meanLuma: 110 });
+  const talk = { characterIds: ['c1', 'c2'], shot: 'medium shot', lipSync: true, lipFace: 'both' };
+  assert.deepEqual(pictureIssues(talk, plan, picture(face(0.28, 158), face(0.75, 152, 0.04, 4.1))), [], 'the good picture of the test video passes');
+  assert.deepEqual(pictureIssues(talk, plan, picture(face(0.23, 22.4, 0.04, 5), face(0.81, 124.1, 0.03, 6.2))), ['a speaker is out of focus'], 'its first scene did not: one face was a blur');
+  assert.deepEqual(pictureIssues(talk, plan, picture(face(0.37, 150, 0.47), face(0.78, 140))), ['a speaker does not look at the camera']);
+  assert.deepEqual(pictureIssues(talk, plan, picture(face(0.3, 150), face(0.8, 140, 0.04, 0.9))), ['only one of the two faces can be seen'], 'a small face far behind does not count');
+  assert.deepEqual(pictureIssues({ ...talk, lipFace: 'right' }, plan, picture(face(0.23, 22.4), face(0.81, 124.1))), [], 'who only listens may be soft');
+  assert.deepEqual(pictureIssues({ ...talk, lipFace: 'left' }, plan, picture(face(0.23, 22.4), face(0.81, 124.1))), ['a speaker is out of focus']);
+  assert.deepEqual(pictureIssues({ ...talk, lipSync: false }, plan, picture(face(0.23, 22.4, 0.8), face(0.81, 124.1))), [], 'without lip-sync people may look where they like');
+  assert.deepEqual(pictureIssues({ ...talk, characterIds: ['c1', 'c3'], lipFace: 'right' }, plan, picture(face(0.3, 150))), [], 'a person and an animal: one face is all there is');
+  assert.deepEqual(pictureIssues({ ...talk, characterIds: ['c1'], lipFace: 'largest' }, plan, picture(face(0.5, 150, 0.6))), ['a speaker does not look at the camera']);
+  assert.deepEqual(pictureIssues({ ...talk, characterIds: ['c1'] }, plan, picture()), ['no face found where a character should be']);
 });

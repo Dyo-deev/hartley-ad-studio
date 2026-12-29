@@ -10,6 +10,7 @@ import { analyze, probe, runFfmpeg } from './ffmpeg.mjs';
 import { PRESETS } from './render.mjs';
 import { mouths } from './stages/lips.mjs';
 import { VIDEO_KINDS } from './video-specs.mjs';
+import { wide } from './words.mjs';
 
 export const T = {
   minSharpness: 12,        // Laplacian variance of the whole frame (1080x1920 upscaled from 512x896 sits around 20-120)
@@ -148,7 +149,7 @@ export async function runQc(project, { store, py, renderPath, tmpDir, signal, on
     if (scene.narration && !au?.voicePath) issues.push({ severity: 'fail', text: 'The narration has no voice track.' });
     if (au?.alignCoverage != null && au.aligned && au.alignCoverage < T.minVoiceCoverage) issues.push({ severity: 'warn', text: `Only ${pct(au.alignCoverage, 1)}% of the script was recognised in the generated voice; a word may be mispronounced.` });
     if (au?.words?.length && au.voiceSeconds) {
-      const wps = au.words.length / au.voiceSeconds;
+      const wps = au.words.reduce((n, w) => n + (wide(w.w) ? 0.5 : 1), 0) / au.voiceSeconds; // short Japanese and Chinese words count half
       res.measured.wordsPerSecond = +wps.toFixed(2);
       if (wps > T.maxWordsPerSecond) issues.push({ severity: 'warn', text: `Captions run at ${wps.toFixed(1)} words per second, which is hard to read.` });
     }

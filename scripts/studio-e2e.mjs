@@ -5,6 +5,7 @@
  *
  *   node scripts/studio-e2e.mjs --idea "..." [--duration 12] [--visuals ai-video|mixed|camera-move] [--dialogue | --conversation]
  *        [--video-quality draft|standard|high] [--mode cinematic] [--planner auto|template] [--project p_xxxxxxxx]
+ *        [--language ja] [--script "Your own words. \n starts a new line, for example for another speaker."]
  *
  * --project continues with a video that already exists (for example after a stop).
  */
@@ -15,7 +16,7 @@ import { FFPROBE } from '../studio/lib/config.mjs';
 
 const text = (d = '') => ({ type: 'string', default: d });
 const { values: a } = parseArgs({ options: { idea: text('A baker opens the shop before sunrise and shows the first bread of the day.'), mode: text('cinematic'), duration: text('12'), visuals: text('ai-video'), 'video-quality': text('standard'),
-  look: text('cinematic'), planner: text('auto'), language: text('en-gb'), voice: text(), preset: text('tiktok'), project: text(), url: text(process.env.STUDIO_URL || 'http://127.0.0.1:4100'), dialogue: { type: 'boolean', default: false }, conversation: { type: 'boolean', default: false } } });
+  look: text('cinematic'), planner: text('auto'), language: text('en-gb'), voice: text(), script: text(), preset: text('tiktok'), project: text(), url: text(process.env.STUDIO_URL || 'http://127.0.0.1:4100'), dialogue: { type: 'boolean', default: false }, conversation: { type: 'boolean', default: false } } });
 if (a.conversation) a.dialogue = true;
 
 const api = async (path, body) => {
@@ -38,7 +39,7 @@ console.log(`Computer: ${sys.hardware.cpu.model}, ${sys.hardware.cpu.threads} th
 for (const [k, on] of [['video', a.visuals !== 'camera-move'], ['image', true], ['tts', true], ['render', true], ['qc', true], ['lipSync', a.dialogue]]) if (on) ok(`${k} works on this computer`, cap[k].available, cap[k].reason || '');
 if (results.includes(false)) finish();
 
-const pid = a.project || (await api('/api/projects', { idea: a.idea, mode: a.mode, durationSec: Number(a.duration), visuals: a.visuals, videoQuality: a['video-quality'], look: a.look, language: a.language, voice: a.voice || undefined, dialogue: a.dialogue, conversation: a.conversation })).id;
+const pid = a.project || (await api('/api/projects', { idea: a.idea, mode: a.mode, durationSec: Number(a.duration), visuals: a.visuals, videoQuality: a['video-quality'], look: a.look, language: a.language, voice: a.voice || undefined, script: a.script.replace(/\\n/g, '\n') || undefined, dialogue: a.dialogue, conversation: a.conversation })).id;
 console.log(`Video ${pid}: ${a.project ? 'continued' : a.idea}\n`);
 await api(`/api/projects/${pid}/produce`, { planner: a.planner, preset: a.preset });
 let last = '';
@@ -53,7 +54,7 @@ for (;;) {
 }
 
 const p = await api(`/api/projects/${pid}`);
-const at = (rel) => `${sys.home}/data/projects/${pid}/${rel}`;
+const at = (rel) => `${sys.data || `${sys.home}/data`}/projects/${pid}/${rel}`;
 const there = (rel) => !!rel && existsSync(at(rel)) && statSync(at(rel)).size > 1000;
 const S = p.plan?.scenes || [];
 console.log('');
@@ -67,6 +68,8 @@ ok('every scene has its clip and its voice', S.length >= 2 && S.every((s) => the
 if (a.visuals !== 'camera-move') ok('AI video scenes were drawn by the video model and move by themselves', real.length > 0 && real.every((s) => there(s.motion.raw) && s.motion.motionBeyondCamera > 1), real.map((s) => `scene ${s.index}: movement ${s.motion.motionBeyondCamera}, ${Math.round(s.motion.elapsed)} s of work`).join('; '));
 const talk = S.filter((s) => s.lipSync);
 if (a.dialogue) ok('the lips of speaking people were matched to their voice', talk.length > 0 && talk.every((s) => there(s.motion.lips?.path) && s.motion.path === s.motion.lips.path), talk.map((s) => `scene ${s.index}: ${s.motion.lips?.path ? `${s.motion.lips.frames} frames` : s.motion.lips?.error || 'not matched'}`).join('; ') || 'nobody speaks');
+const spoken = S.filter((s) => s.audio?.voicePath);
+ok('every spoken word has its own time, for the captions', spoken.length > 0 && spoken.every((s) => s.audio.aligned && s.audio.words.length > 0), `${spoken.reduce((n, s) => n + s.audio.words.length, 0)} words`);
 ok('music was made', there(p.plan.music.path), p.plan.music.style);
 
 const r = p.renders[0];

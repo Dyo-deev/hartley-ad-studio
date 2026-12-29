@@ -32,7 +32,7 @@ function Versions({ project, s, run, lock }: { project: Project; s: Scene; run: 
   return (
     <div className="stack">
       {takes.length > 1 && <div><span className="field-label">Takes</span><div className="thumbs">{takes.map((v, i) => <div key={v.raw} className={`thumb ${s.motion?.raw === v.raw ? 'current' : ''}`}><button type="button" disabled={!!lock} title={`Use take ${i + 1}`} aria-label={`Use take ${i + 1}`} onClick={() => run('use-take', { index: i })}>{v.poster ? <img src={mediaUrl(project.id, v.poster)} alt="" loading="lazy" /> : i + 1}</button></div>)}</div></div>}
-      {pics.length > 1 && s.visualKind !== 'ai-video' && <div><span className="field-label">Pictures</span><div className="thumbs">{pics.map((v, i) => <div key={v.path + i} className={`thumb ${s.image?.path === v.path ? 'current' : ''}`}><button type="button" disabled={!!lock} title={`Use picture ${i + 1}`} aria-label={`Use picture ${i + 1}`} onClick={() => run('use-version', { index: i })}><img src={mediaUrl(project.id, v.path)} alt="" loading="lazy" /></button></div>)}</div></div>}
+      {pics.length > 1 && s.visualKind !== 'ai-video' && <div><span className="field-label">Pictures</span><div className="thumbs">{pics.map((v, i) => <div key={v.path + i} className={`thumb ${s.image?.path === v.path ? 'current' : ''}`}><button type="button" disabled={!!lock} title={`Use picture ${i + 1}`} aria-label={`Use picture ${i + 1}`} onClick={() => run('use-version', { index: i })}><img src={mediaUrl(project.id, v.path)} alt="" loading="lazy" /></button></div>)}</div>{!!s.image?.check?.issues?.length && <p className="muted small">The check of the picture in use found: {s.image.check.issues.join('; ')}.</p>}</div>}
     </div>
   );
 }

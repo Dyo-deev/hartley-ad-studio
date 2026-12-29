@@ -7,7 +7,8 @@ import { Scheduler } from '../lib/scheduler.mjs';
 import { buildAss, chunkWords } from '../lib/captions.mjs';
 import { buildTimeline, relayout, sanitizeTimeline } from '../lib/timeline.mjs';
 import { buildGraph, PRESETS } from '../lib/render.mjs';
-import { faceForward, makeBrief, normalizePlan, outline, planFromTemplate, scenePrompt, scenesFor, scriptScenes, shareOut, wholeSentences } from '../lib/director.mjs';
+import { faceForward, makeBrief, normalizePlan, outline, planFromTemplate, scenesFor, scriptScenes, shareOut, wholeSentences } from '../lib/director.mjs';
+import { scenePrompt } from '../lib/prompts.mjs';
 import { MODES, getMode, describeVoice, sceneCountFor, KOKORO_VOICES } from '../lib/modes.mjs';
 import { CATALOGUED, IMPLEMENTED, territoryBlock, byId } from '../lib/registry.mjs';
 import { Store } from '../lib/store.mjs';
@@ -227,7 +228,7 @@ test('director: what is known before anything is written', () => {
 });
 
 test('director: sound effects must be justified by the scene text; music follows the mode', async () => {
-  const { inferSfx } = await import('../lib/director.mjs');
+  const { inferSfx } = await import('../lib/prompts.mjs');
   const mode = getMode('emotional');
   assert.deepEqual(inferSfx('Sunlight rising over the sea at the pier', ['fire', 'drip'], mode), ['waves']);
   assert.deepEqual(inferSfx('She watches the rain on the window', ['rain', 'thunder'], mode), ['rain']);

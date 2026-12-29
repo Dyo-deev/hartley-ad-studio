@@ -23,6 +23,12 @@ md += `\n### What each one is for, and its honest limits\n\n`;
 for (const m of IMPLEMENTED) md += `- **${m.name}**: ${m.summary}${m.limits ? ` *Limits:* ${m.limits}` : ''}${m.license.note ? ` *Licence note:* ${m.license.note}` : ''}\n`;
 md += `\n## Catalogued, not integrated (${CATALOGUED.length})\n\n| Candidate | Role | Licence | Commercial use | Why it is not integrated |\n|---|---|---|---|---|\n`;
 for (const m of CATALOGUED) md += `| [${m.name}](${m.source.url}) | ${m.role} | ${m.license.name} | ${cu(m.license.commercialUse)} | ${m.why.replace(/\|/g, '/')} |\n`;
+md += `\n## Reading Japanese and Chinese\n\nKokoro is given the sounds of a sentence, not its letters. For Japanese and Chinese the studio works the sounds out itself
+(\`studio/py/pronounce.py\`), with three Python packages from \`studio/requirements.txt\`: Janome 0.6.0 (Apache-2.0, with the IPADIC dictionary),
+jieba 0.42.1 (MIT) and pypinyin 0.56.0 (MIT). The sound symbols follow misaki (Apache-2.0), the reader Kokoro was trained with.
+The other seven languages are read by espeak-ng and phonemizer (both GPL-3.0 or later). pip installs these two together with the Kokoro package;
+they are not part of this repository. Using them costs nothing and does not limit what you do with the recordings. Whoever passes the studio on
+together with its Python environment has to follow the GPL for these two parts.\n`;
 md += `\n## Territory rules\n\nSome licences exclude regions. HunyuanVideo's licence states that it does not apply in the European Union, the United Kingdom and South Korea.
 The engine reads the country (time zone, \`STUDIO_COUNTRY\`, or the Settings page) and shows such models as **blocked**; they cannot be installed there.\n`;
 writeFileSync(new URL('../docs/MODELS.md', import.meta.url), md);

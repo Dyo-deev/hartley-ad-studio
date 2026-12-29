@@ -1,6 +1,6 @@
 /** Still pictures: character references and the first frame (or the only frame) of a scene. */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { characterPrompt, scenePrompt } from '../director.mjs';
+import { characterPrompt, scenePrompt } from '../prompts.mjs';
 import { MODEL_SETS, NEED } from '../needs.mjs';
 import { guessFactor } from '../video-specs.mjs';
 
@@ -10,6 +10,29 @@ const SECONDS = 45; // for one standard picture, measured on the computer the es
 /** The work of a picture compared with a standard one: passes (the first two count twice) times size. */
 const work = ({ steps, width, height }) => ((steps + 2) * width * height) / (7 * 512 * 896);
 const FACE_SHOTS = new Set(['extreme close-up', 'close-up', 'medium shot', 'over-the-shoulder', 'low angle', 'high angle']);
+const TURNED = 0.3; // measured: a face that looks at the camera 0 to 0.1, a head turned to the neighbour 0.5 to 0.9
+const SOFT = 0.4; // a face with less than this part of the other's sharpness is out of focus (measured: 0.18 in a bad picture, 0.96 in a good one)
+export const MOST_PICTURES = 3; // of one scene, drawn by the studio itself until one passes the check
+
+/**
+ * What is wrong with a picture, from its measurements (`an`: faces.analyze). A scene with lip-sync needs more than a
+ * good picture: everybody who speaks has to be sharp and has to look at the camera, or the mouth cannot follow the voice.
+ */
+export function pictureIssues(scene, plan, an) {
+  const issues = [];
+  const people = scene.characterIds.map((id) => plan.characters.find((c) => c.id === id)).filter((c) => c && c.kind !== 'animal');
+  if (people.length && FACE_SHOTS.has(scene.shot) && !an.faces.length) issues.push('no face found where a character should be');
+  if (an.faces.length > 2) issues.push(`${an.faces.length} faces (duplicates)`);
+  if (an.sharpness < 8) issues.push(`very soft picture (${an.sharpness})`);
+  if (an.meanLuma < 22 || an.meanLuma > 215) issues.push(`extreme exposure (${an.meanLuma})`);
+  if (!scene.lipSync || !people.length || !an.faces.length) return issues;
+  const near = an.faces.filter((f) => f.areaPct > 0.2 * an.faces[0].areaPct).slice(0, 2).sort((a, b) => a.x - b.x); // smaller faces are people in the background, as for the lip-sync
+  if (people.length === 2 && near.length < 2) return [...issues, 'only one of the two faces can be seen'];
+  const speaking = people.length < 2 || scene.lipFace === 'largest' ? [an.faces[0]] : scene.lipFace === 'left' ? [near[0]] : scene.lipFace === 'right' ? [near[1]] : near;
+  if (speaking.some((f) => f.turn > TURNED)) issues.push('a speaker does not look at the camera');
+  if (near.length === 2 && speaking.some((f) => f.sharpness < SOFT * Math.max(near[0].sharpness, near[1].sharpness))) issues.push('a speaker is out of focus');
+  return issues;
+}
 
 export const pictureStage = {
   /** Seconds for one picture on this computer; measured as soon as it has drawn some. */
@@ -88,7 +111,7 @@ export const pictureStage = {
     if (!v) throw fail('That picture does not exist.', 404);
     this._update(pid, (x) => {
       const s = x.plan.scenes.find((k) => k.id === sid);
-      s.image = { ...s.image, path: v.path, seed: v.seed, stale: false, check: null };
+      s.image = { ...s.image, path: v.path, seed: v.seed, stale: false, check: v.check || null };
       if (s.motion && (s.visualKind === 'camera-move' || s.visualKind === 'photo-video')) s.motion.stale = true;
     }, { event: 'image-version', detail: `scene ${scene.index}, picture ${index + 1}` });
     return this.store.get(pid);
@@ -107,18 +130,31 @@ export const pictureStage = {
           if (!s.image?.path || s.image.uploaded) continue;
           ctx.progress((100 * i++) / plan.scenes.length, `Checking scene ${s.index}`);
           const an = await this.aux.call('faces.analyze', { path: this.store.assetPath(pid, s.image.path) }, { signal: ctx.signal });
-          const issues = [];
-          if (s.characterIds.some((id) => plan.characters.find((c) => c.id === id)?.kind !== 'animal') && FACE_SHOTS.has(s.shot) && !an.faces.length) issues.push('no face found where a character should be');
-          if (an.faces.length > 2) issues.push(`${an.faces.length} faces (duplicates)`);
-          if (an.sharpness < 8) issues.push(`very soft picture (${an.sharpness})`);
-          if (an.meanLuma < 22 || an.meanLuma > 215) issues.push(`extreme exposure (${an.meanLuma})`);
+          const issues = pictureIssues(s, plan, an);
           const check = { at: Date.now(), faces: an.faces.length, sharpness: an.sharpness, meanLuma: an.meanLuma, issues };
-          this._update(pid, (x) => { const k = x.plan.scenes.find((q) => q.id === s.id); if (k?.image) k.image.check = check; });
+          this._update(pid, (x) => {
+            const k = x.plan.scenes.find((q) => q.id === s.id);
+            if (k?.image?.path !== s.image.path) return; // it was replaced in the meantime
+            k.image.check = check;
+            const version = k.image.versions?.find((v) => v.path === k.image.path);
+            if (version) version.check = check; // kept with the picture, so that the best one can be chosen later
+          });
           if (issues.length) flagged.push({ sceneId: s.id, issues });
         }
         return { flagged };
       },
     }, ctl);
+  },
+
+  /** After several tries: go back to the picture with the fewest faults, if that is not the last one. */
+  keepBestPictures(pid) {
+    for (const s of this.store.get(pid).plan.scenes) {
+      const versions = s.image?.versions || [];
+      if (s.image?.uploaded || versions.length < 2 || !s.image.check?.issues?.length) continue;
+      const faults = (v) => (v.check ? v.check.issues.length : Infinity);
+      const best = versions.reduce((b, v, i) => (faults(v) < faults(versions[b]) ? i : b), Math.max(0, versions.findIndex((v) => v.path === s.image.path)));
+      if (versions[best].path !== s.image.path) this.useImageVersion(pid, s.id, best);
+    }
   },
 
   _scene(pid, sid) {

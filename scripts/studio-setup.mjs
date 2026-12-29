@@ -18,7 +18,7 @@ const flag = { type: 'boolean', default: false };
 const { values } = parseArgs({ options: { list: flag, basic: flag, 'no-models': flag, 'no-python': flag } });
 const wanted = values['no-models'] ? [] : IMPLEMENTED.filter((m) => m.essential && !(values.basic && ['video', 'lipsync'].includes(m.group)));
 const todo = wanted.map((m) => models.describe(m)).filter((d) => d.status !== 'installed' && d.status !== 'verified');
-const gb = (mb) => `${(mb / 1024).toFixed(1)} GB`;
+const gb = (mb) => (mb < 100 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
 const total = todo.reduce((n, d) => n + d.sizeMB, 0);
 
 if (values.list) {
@@ -43,12 +43,12 @@ if (free < need) stop(`Not enough disk space: ${gb(need)} needed, ${gb(free)} fr
 if (!values['no-python']) {
   const venv = join(STUDIO_HOME, 'venv');
   const py = join(venv, 'bin', 'python');
-  if (!existsSync(py) && spawnSync(process.env.PYTHON || 'python3', ['-m', 'venv', venv], { stdio: 'inherit' }).status !== 0) stop('Python 3.10 or newer with "venv" is needed (on Ubuntu: "sudo apt install python3-venv").');
+  if (!existsSync(py) && spawnSync(process.env.PYTHON || 'python3', ['-m', 'venv', venv], { stdio: 'inherit' }).status !== 0) stop('Python 3.12 or newer with "venv" is needed (on Ubuntu: "sudo apt install python3-venv").');
   console.log('Installing the Python packages. This takes a few minutes.');
   if (spawnSync(py, ['-m', 'pip', 'install', '--disable-pip-version-check', '-q', '-r', join(REPO_ROOT, 'studio', 'requirements.txt')], { stdio: 'inherit' }).status !== 0) stop('The Python packages could not be installed. The lines above say why.');
 }
 
-if (todo.length) console.log(`Loading ${todo.length} models, ${gb(total)}. You can stop with Ctrl+C and run this again later.`);
+if (todo.length) console.log(`Loading ${todo.length} model${todo.length === 1 ? '' : 's'}, ${gb(total)}. You can stop with Ctrl+C and run this again later.`);
 for (const d of todo) {
   process.stdout.write(`${d.name} (${Math.round(d.sizeMB)} MB) `);
   let last = 0;

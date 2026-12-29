@@ -41,7 +41,7 @@ two times slower.
 - From text alone, a person looks different in every scene. For the same person in several scenes, use a character: the
   studio then starts each scene from that character's picture.
 - Lip-sync works on clear faces that look towards the camera. Side views and covered mouths look worse.
-- Music and effects are synthesised, not made by a neural model. Captions support Latin letters.
+- Music and effects are synthesised, not made by a neural model. Captions and texts can show Latin, Hindi, Japanese and Chinese letters; other alphabets and emoji cannot be burned in.
 - Video needs about 12 GB of memory in the computer. On smaller ones the studio says so and offers stills with camera moves.
 - There is no faster path for NVIDIA cards yet: the studio detects them, but no such code was tested, so none is offered.
 

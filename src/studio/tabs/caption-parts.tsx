@@ -2,8 +2,9 @@
 import { useStudio } from '../core';
 import { Button, Field, Seg, Switch, title } from '../ui';
 import type { CaptionClip, Project, TextClip, Timeline, TlSettings } from '../types';
+import { joinWords } from '../../../studio/lib/words.mjs';
 
-export const captionText = (c: CaptionClip) => c.text ?? c.words.map((w) => w.w).join(' ');
+export const captionText = (c: CaptionClip) => c.text ?? joinWords(c.words.map((w) => w.w));
 
 export function CaptionEditor({ clip, onChange, label }: { clip: CaptionClip; onChange: (p: Partial<CaptionClip>) => void; label: string }) {
   return (

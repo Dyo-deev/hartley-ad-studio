@@ -216,12 +216,18 @@ html, body { margin: 0; background: #0e1013; }
 .cu .scene2 { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; scroll-margin-top: 70px; }
 .cu .scene-media { position: relative; align-self: start; aspect-ratio: 9 / 16; background: #000; border-radius: 10px; overflow: hidden; display: grid; place-items: center; } .cu .scene-media video, .cu .scene-media img { width: 100%; height: 100%; object-fit: cover; display: block; } .cu .scene-none { color: var(--faint); font-size: 13px; }
 
+/* The fonts of the export, served by the engine from the installed models, so that the preview shows the real letters. */
+@font-face { font-family: 'CU Caption'; src: url('/caption-fonts/Poppins-ExtraBold.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'CU Caption JP'; src: url('/caption-fonts/NotoSansJP-Bold.otf') format('opentype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'CU Caption SC'; src: url('/caption-fonts/NotoSansSC-Bold.otf') format('opentype'); font-weight: 100 900; font-display: swap; }
 /* ---------- captions */
 .cu .cap-cols { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 22px; align-items: start; } .cu .tl-preview.sticky { position: sticky; top: 16px; }
 .cu .cap-edit { padding: 12px 0; border-top: 1px solid var(--line); } .cu .stack.gap > .cap-edit:first-child, .cu .card.inner > .cap-edit { border-top: 0; padding-top: 0; }
 .cu .pv-frame { position: relative; container-type: size; } .cu .pv-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.cu .pv-over p { position: absolute; left: 7%; right: 7%; margin: 0; text-align: center; font-weight: 800; line-height: 1.15; color: #fff; -webkit-text-stroke: .5cqw #101010; paint-order: stroke fill; white-space: pre-wrap; }
-.cu .pv-cap { font-size: 7.2cqw; text-transform: uppercase; } .cu .pv-cap.low { bottom: 26%; } .cu .pv-cap.middle { top: 50%; transform: translateY(-50%); } .cu .pv-cap.top { top: 16%; }
+/* The preview draws captions and titles with the fonts of the export. Line heights: (winAscent + winDescent) / 1000 of each font, as the subtitle renderer uses them. */
+.cu .pv-over p { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-family: 'CU Caption', sans-serif; font-weight: 800; line-height: 1.762; color: #fff; -webkit-text-stroke: 1.296cqw #101010; paint-order: stroke fill; white-space: pre; }
+.cu .pv-over p.f-ja { font-family: 'CU Caption JP', 'CU Caption', sans-serif; line-height: 1.448; } .cu .pv-over p.f-zh { font-family: 'CU Caption SC', 'CU Caption', sans-serif; line-height: 1.448; }
+.cu .pv-cap { text-transform: uppercase; } .cu .pv-cap.low { bottom: 26%; } .cu .pv-cap.middle { top: 50%; transform: translateY(-50%); } .cu .pv-cap.top { top: 16%; }
 .cu .pv-text { transform: translateY(-50%); } .cu .pv-over .pv-text.box { -webkit-text-stroke: 0; } .cu .pv-text.box span { background: rgba(16, 16, 16, .82); padding: .12em .35em; border-radius: .15em; box-decoration-break: clone; -webkit-box-decoration-break: clone; } .cu .pv-over .pv-text.plain { -webkit-text-stroke: 0; text-shadow: 0 .05em .12em rgba(0, 0, 0, .8); border: 0; }
 .cu .clip-blk.k-text { background: #2a2233; border-color: #5a4a72; } .cu .zoom { width: 220px; }
 

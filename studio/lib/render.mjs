@@ -1,8 +1,8 @@
 /** Timeline -> 1080x1920 H.264/AAC MP4 with FFmpeg: transitions, grading, burned captions, mixed and mastered audio. */
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MODELS_DIR } from './config.mjs';
-import { buildAss } from './captions.mjs';
+import { CAPTION_FONTS, CAPTION_SIZE, buildAss, fontsNeeded } from './captions.mjs';
 import { runFfmpeg, probe } from './ffmpeg.mjs';
 import { captionLines, relayout } from './timeline.mjs';
 
@@ -139,13 +139,20 @@ export async function renderTimeline(project, { store, presetName = 'tiktok', ou
   const assetPath = (rel) => store.assetPath(project.id, rel);
   mkdirSync(tmpDir, { recursive: true });
   let assFile = null;
-  const fontsDir = join(MODELS_DIR, 'font-poppins');
+  const fontsDir = join(tmpDir, 'fonts');
+  const language = project.brief?.language || '';
   const lines = tl.settings.captions ? captionLines(tl) : [];
   const texts = (tl.tracks.text || []).map((t) => ({ ...t, duration: Math.min(t.duration, Math.max(0.2, tl.duration - t.start)) }));
   if (lines.length || texts.length) {
-    if (!existsSync(join(fontsDir, 'Poppins-ExtraBold.ttf'))) throw new Error('Captions and text need the caption font. Install Poppins on the Models page.');
+    mkdirSync(fontsDir, { recursive: true });
+    for (const key of fontsNeeded(lines, texts, language)) {
+      const font = CAPTION_FONTS[key];
+      const from = join(MODELS_DIR, font.model, font.file);
+      if (!existsSync(from)) throw new Error(key === 'latin' ? 'Captions and text need the caption font. Install Poppins on the Models page.' : `${key === 'ja' ? 'Japanese' : 'Chinese'} letters need the font ${font.family}. Install "Noto Sans JP and SC" on the Models page.`);
+      copyFileSync(from, join(fontsDir, font.file));
+    }
     assFile = join(tmpDir, 'captions.ass');
-    writeFileSync(assFile, buildAss(lines, { style: tl.settings.captionStyle, width: preset.width, height: preset.height, fontSize: Math.round(78 * preset.width / 1080), accent: tl.settings.captionAccent, position: tl.settings.captionPosition, texts }));
+    writeFileSync(assFile, buildAss(lines, { style: tl.settings.captionStyle, width: preset.width, height: preset.height, fontSize: Math.round(CAPTION_SIZE * preset.width / 1080), accent: tl.settings.captionAccent, position: tl.settings.captionPosition, texts, language }));
   }
   const g = buildGraph(tl, project, { preset, assetPath, assFile, fontsDir });
   const args = [];

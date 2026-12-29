@@ -14,7 +14,7 @@ function Editor({ project, reload }: TabProps) {
   const caps = draft.tracks.captions; const texts = draft.tracks.text;
   return (
     <div className="cap-cols">
-      <div className="tl-preview sticky"><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} tl={draft} /><p className="muted small">Letters and timing are very close to the export. Transitions and colours are only in the export.</p></div>
+      <div className="tl-preview sticky"><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} tl={draft} language={project.brief.language} /><p className="muted small">Letters and timing are very close to the export. Transitions and colours are only in the export.</p></div>
       <div className="stack gap">
         <div className="row wrap tight"><Button small variant="primary" icon="save" disabled={!dirty} busy={busy === 'save'} reason={lock} onClick={() => void save()}>Save</Button><Button small disabled={!dirty} onClick={revert}>Undo all</Button>{dirty && <Chip tone="warn">Not saved yet</Chip>}
           {caps.length > 0 && <a className="btn sm" href={`/api/projects/${project.id}/subtitles`} download><Icon name="download" size={15} /><span>Subtitle file (.srt)</span></a>}</div>

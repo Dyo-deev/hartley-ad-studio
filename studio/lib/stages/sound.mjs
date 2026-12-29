@@ -3,18 +3,19 @@ import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { KOKORO_VOICES, describeVoice, getMode } from '../modes.mjs';
 import { MODEL_SETS, NEED } from '../needs.mjs';
+import { splitWords, width } from '../words.mjs';
 import { applyLips } from './lips.mjs';
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { status });
 const LEAD = 0.3; const TAIL = 0.55;
 const SHORT_SFX = new Set(['impact', 'knock', 'shutter', 'thunder', 'whoosh']);
 
-/** Spread words over a recording by length, for languages without a speech recogniser (approximate). */
-export function spreadWords(text, seconds) {
-  const ws = text.split(/\s+/).filter(Boolean);
-  const total = ws.reduce((a, w) => a + w.length + 1, 0);
+/** Spread words over a recording by their length, when nothing better is known (approximate). */
+export function spreadWords(text, seconds, language = '') {
+  const ws = splitWords(text, language);
+  const total = ws.reduce((a, w) => a + width(w) + 1, 0);
   let t = 0;
-  return ws.map((w) => { const d = ((w.length + 1) / total) * seconds; const o = { w, start: +t.toFixed(3), end: +(t + d).toFixed(3) }; t += d; return o; });
+  return ws.map((w) => { const d = ((width(w) + 1) / total) * seconds; const o = { w, start: +t.toFixed(3), end: +(t + d).toFixed(3) }; t += d; return o; });
 }
 
 export const soundStage = {
@@ -40,7 +41,7 @@ export const soundStage = {
         const rel = `assets/scenes/${sid}/voice-${Date.now().toString(36)}.wav`;
         mkdirSync(this.store.assetPath(pid, `assets/scenes/${sid}`), { recursive: true });
         const tts = await this._aux(ctx, 'speech.synthesize_many', { segments, gap: 0.3, out: this.store.assetPath(pid, rel) }, [0, 70]);
-        const timing = await this._timeWords(ctx, pid, rel, segments.map((s) => s.text).join(' '), tts.duration, lang);
+        const timing = await this._timeWords(ctx, pid, rel, segments.map((s) => s.text).join(' '), tts.duration, lang, tts.words);
         this._setSound(pid, sid, { voicePath: rel, voiceSeconds: tts.duration, lead: LEAD, sceneSeconds: this._sceneSeconds(sc, tts.duration), ...timing, stale: false, uploaded: false, voice: segments[0].voice, speed,
           lines: tts.spans?.map((g, i) => ({ start: g.start, end: g.end, characterId: segments[i].characterId || null })) || null }, { event: 'scene-voice', detail: `scene ${scene.index}: ${tts.duration}s` });
         return { seconds: tts.duration };
@@ -49,13 +50,18 @@ export const soundStage = {
   },
 
   _sceneSeconds(scene, voice) { return Math.max(scene.seconds || 0, 2.2, +(LEAD + voice + TAIL).toFixed(2)); },
-  async _timeWords(ctx, pid, rel, text, seconds, lang) {
+  /**
+   * The time of every word. A generated voice knows it exactly, in every language (`exact`, from the voice model).
+   * English is also heard back by a speech recogniser: that times the words of an own recording and checks a generated voice.
+   */
+  async _timeWords(ctx, pid, rel, text, seconds, lang, exact = null) {
+    const known = exact?.length ? exact : null;
     if (lang.startsWith('en') && this.modelsOk(['faster-whisper-base.en'])) {
-      ctx.progress(70, 'Timing every word');
+      ctx.progress(70, known ? 'Listening to the voice' : 'Timing every word');
       const al = await this._aux(ctx, 'speech.align', { path: this.store.assetPath(pid, rel), text, duration: seconds }, [70, 100]);
-      return { words: al.words, alignCoverage: al.coverage, heard: al.heard, aligned: true };
+      return { words: known || al.words, alignCoverage: al.coverage, heard: al.heard, aligned: true };
     }
-    return { words: spreadWords(text, seconds), alignCoverage: null, heard: null, aligned: false };
+    return { words: known || spreadWords(text, seconds, lang), alignCoverage: null, heard: null, aligned: !!known };
   },
   _setSound(pid, sid, patch, event) {
     this._update(pid, (x) => {

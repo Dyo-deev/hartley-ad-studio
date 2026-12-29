@@ -176,7 +176,7 @@ export interface Scene {
   lipSync: boolean;
   lipFace: LipFace;
   seed: number;
-  image: { path: string; prompt: string; seed: number; seconds: number; identityRefs: number; width: number; height: number; uploaded?: boolean; versions: { path: string; seed: number; at: number }[]; stale: boolean; check: ImageCheck | null } | null;
+  image: { path: string; prompt: string; seed: number; seconds: number; identityRefs: number; width: number; height: number; uploaded?: boolean; versions: { path: string; seed: number; at: number; check?: ImageCheck | null }[]; stale: boolean; check: ImageCheck | null } | null;
   motion: SceneMotion | null;
   audio: { voicePath: string | null; voiceSeconds: number; lead: number; sceneSeconds: number; words: { w: string; start: number; end: number }[]; aligned: boolean; alignCoverage?: number | null; heard?: string | null; stale?: boolean; sfxStale?: boolean; uploaded?: boolean; sfx: { name: string; path: string; seconds: number }[]; voice?: string; speed?: number } | null;
 }

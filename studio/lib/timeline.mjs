@@ -5,6 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { TEXT_LOOKS, TEXT_SIZES, retime } from './captions.mjs';
+import { joinWords } from './words.mjs';
 
 const id = (p) => `${p}${randomBytes(3).toString('hex')}`;
 export const TRANSITIONS = ['none', 'fade', 'fadeblack', 'dissolve', 'wipeleft', 'wiperight', 'slideleft', 'slideright', 'circleopen', 'zoomin', 'pixelize'];
@@ -109,7 +110,7 @@ export function sanitizeTimeline(input, current, project) {
   for (const c of input.tracks?.captions || []) {
     const b = curCap.get(c.id);
     if (!b) continue;
-    const text = typeof c.text === 'string' ? c.text : Array.isArray(c.words) ? c.words.map((w) => String(w?.w ?? '')).join(' ') : null;
+    const text = typeof c.text === 'string' ? c.text : Array.isArray(c.words) ? joinWords(c.words.map((w) => String(w?.w ?? ''))) : null;
     const words = text === null ? b.words : retime(b.words, text);
     const shift = num(c.shift, 0, -3, 3);
     const changed = shift !== 0 || words.map((w) => w.w).join(' ') !== b.words.map((w) => w.w).join(' ');

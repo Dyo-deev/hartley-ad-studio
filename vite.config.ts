@@ -31,6 +31,7 @@ export default defineConfig({
       '/media': engineProxy,
       '/assets-media': engineProxy,
       '/libmedia': engineProxy,
+      '/caption-fonts': engineProxy,
       '/preview': engineProxy,
     },
   },

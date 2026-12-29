@@ -22,7 +22,7 @@ plus `assets/`), the library in `STUDIO_HOME/data/assets/`.
 | Stage | Code | What happens |
 |---|---|---|
 | Script | `director.mjs`, `llm.mjs` | Qwen3 4B writes title, characters, places and scenes into a fixed JSON form. Without the model a template planner fills in, and the video says so. |
-| Voices | `stages/sound.mjs`, `py/speech.py` | Kokoro speaks every scene (each character with their own voice). Whisper listens to the result, which gives the time of every word and shows words that came out wrong. |
+| Voices | `stages/sound.mjs`, `py/speech.py` | Kokoro speaks every scene (each character with their own voice) and gives the time of every word, in all nine languages. Japanese and Chinese are turned into sounds by `py/pronounce.py`. Whisper listens to an English voice and shows words that came out wrong; it also times the words of an own recording. |
 | Characters, pictures | `people.mjs`, `stages/pictures.mjs`, `py/image.py` | Who somebody is (person or animal, sex, age, looks) is said first and plainly, because these models do not know names. Realistic Vision with LCM-LoRA draws the picture, IP-Adapter keeps a character's face the same. Used as the first picture of a clip. |
 | Clips | `stages/clips.mjs`, `py/video.py` | See "The video model" below. The clip of the model is kept; the version that fits the scene is made from it by `py/enhance.py` (RIFE in-between frames, enlargement, 1080 x 1920, 30 fps). |
 | Lip-sync | `stages/lips.mjs`, `py/lipsync.py` | See below. |

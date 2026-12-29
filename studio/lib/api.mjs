@@ -52,7 +52,7 @@ export function createApi(studio, { send, clients, json }) {
   };
 
   const system = async () => ({ version: VERSION, country: studio.country, countryNote: studio.country ? null : 'Country unknown: licence rules that depend on the country (for example HunyuanVideo) cannot be applied. Set it in Settings.',
-    hardware: studio.hardware, budgetMB: studio.budgetMB, capabilities: studio.capabilities(), home: STUDIO_HOME, uploads: UPLOAD_LIMITS });
+    hardware: studio.hardware, budgetMB: studio.budgetMB, capabilities: studio.capabilities(), home: STUDIO_HOME, data: studio.dataDir, uploads: UPLOAD_LIMITS });
   const options = () => ({
     modes: MODES.map(({ id, name, blurb, arc, sceneSec, music, grade, cameras }) => ({ id, name, blurb, arc, sceneSec, music, grade, cameras })), languages: Object.keys(VOICE_FAMILIES).map((id) => ({ id, name: LANGUAGE_NAMES[id] })),
     voices: KOKORO_VOICES.map(describeVoice), sfx: SFX_NAMES, musicStyles: MUSIC_STYLES, cameraMoves: CAMERA_MOVES, shots: SHOTS, times: TIMES, weather: WEATHER, grades: GRADES, captionStyles: CAPTION_STYLES, transitions: TRANSITIONS,

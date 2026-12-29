@@ -136,7 +136,7 @@ function Editor({ project, reload }: TabProps) {
       <div className="tl-top">
         <div className="tl-preview">
           <Seg label="Preview" value={mode} onChange={(m) => { if (m === 'render') pv.pause(); setMode(m); }} options={[{ id: 'timeline', label: 'Live preview' }, { id: 'render', label: 'Last export', disabled: !latest, reason: latest ? undefined : 'Nothing exported yet.' }]} />
-          <div style={mode === 'timeline' ? undefined : { display: 'none' }}><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} tl={draft} /></div>
+          <div style={mode === 'timeline' ? undefined : { display: 'none' }}><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} tl={draft} language={project.brief.language} /></div>
           {mode === 'render' && latest && <video className="render-video" src={mediaUrl(project.id, latest.path)} controls playsInline />}
           {mode === 'timeline' && <p className="muted small">Transitions, colours and the final sound mix are only in the export.</p>}
         </div>

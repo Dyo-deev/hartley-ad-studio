@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mediaUrl } from '../api';
+import { CAPTION_SIZE, EM, TEXT_SIZES, scriptOf, spaced, titleLines } from '../../../studio/lib/words.mjs';
 import { Icon, fmtTime } from '../ui';
 import type { AudioClip, Timeline } from '../types';
 import { captionAt } from './timeline-lib';
@@ -119,27 +120,34 @@ export function usePreview(projectId: string, tl: Timeline, onFrame?: (t: number
   return { videoRef, stillRef, api };
 }
 
-const SIZE: Record<string, number> = { small: 0.7, medium: 1, large: 1.45 };
+/** A size of the export (in a picture 1080 wide) as a part of the preview's width: `size` for the letters of a font, or plain pixels. */
+const cq = (px: number) => `${(px / 10.8).toFixed(3)}cqw`;
+const letters = (size: number, script: 'latin' | 'ja' | 'zh') => cq(size * EM[script]);
 
-function Overlay({ tl, time }: { tl: Timeline; time: number }) {
+/** Captions and titles as the export burns them in: the same fonts, sizes, line breaks and places (studio/lib/captions.mjs). */
+function Overlay({ tl, time, language }: { tl: Timeline; time: number; language: string }) {
   const cap = captionAt(tl, time);
   const S = tl.settings;
+  const script = useMemo(() => scriptOf(tl.tracks.captions.filter((c) => c.enabled && c.words.length).map((c) => c.words.map((w) => w.w).join('')).join(''), language), [tl.tracks.captions, language]);
   return (
     <div className="pv-over" aria-hidden="true">
-      {cap && <p className={`pv-cap ${S.captionPosition || 'low'}`}>{cap.words.map((w, i) => <span key={i} style={(S.captionStyle === 'word-pop' ? i === cap.active : S.captionStyle === 'karaoke' && i <= cap.active) ? { color: S.captionAccent } : undefined}>{w} </span>)}</p>}
-      {tl.tracks.text.filter((t) => time >= t.start && time < t.start + t.duration).map((t) => <p key={t.id} className={`pv-text ${t.look}`} style={{ top: `${t.y * 100}%`, color: t.color, fontSize: `${7.2 * (SIZE[t.size] || 1)}cqw` }}><span>{t.text}</span></p>)}
+      {cap && <p className={`pv-cap ${S.captionPosition || 'low'} f-${script}`} style={{ fontSize: letters(CAPTION_SIZE, script) }}>{cap.words.map((w, i) => <span key={i} style={(S.captionStyle === 'word-pop' ? i === cap.active : S.captionStyle === 'karaoke' && i <= cap.active) ? { color: S.captionAccent } : undefined}>{w}{spaced(w, cap.words[i + 1] || '') ? ' ' : ''}</span>)}</p>}
+      {tl.tracks.text.filter((t) => time >= t.start && time < t.start + t.duration).map((t) => {
+        const size = Math.round(CAPTION_SIZE * (TEXT_SIZES[t.size] || 1)); const own = scriptOf(t.text, language);
+        return <p key={t.id} className={`pv-text ${t.look} f-${own}`} style={{ top: `${Math.min(0.92, Math.max(0.06, t.y)) * 100}%`, color: t.color, fontSize: letters(size, own), WebkitTextStroke: t.look === 'outline' ? `${cq(2 * Math.round(size * 0.08))} #101010` : undefined }}><span>{titleLines(t.text, t.size, language).join('\n')}</span></p>;
+      })}
     </div>
   );
 }
 
-export function PreviewPlayer({ videoRef, stillRef, api, tl }: { videoRef: React.RefObject<HTMLVideoElement | null>; stillRef: React.RefObject<HTMLImageElement | null>; api: PreviewApi; tl: Timeline }) {
+export function PreviewPlayer({ videoRef, stillRef, api, tl, language = '' }: { videoRef: React.RefObject<HTMLVideoElement | null>; stillRef: React.RefObject<HTMLImageElement | null>; api: PreviewApi; tl: Timeline; language?: string }) {
   const duration = tl.duration;
   return (
     <div className="pv">
       <div className="pv-frame">
         <video ref={videoRef} muted playsInline preload="auto" />
         <img ref={stillRef} alt="" style={{ display: 'none' }} />
-        <Overlay tl={tl} time={api.time} />
+        <Overlay tl={tl} time={api.time} language={language} />
       </div>
       <div className="pv-bar">
         <button className="btn primary" onClick={api.toggle} aria-label={api.playing ? 'Pause' : 'Play'}><Icon name={api.playing ? 'pause' : 'play'} /></button>

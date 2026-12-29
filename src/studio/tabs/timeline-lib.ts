@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Timeline } from '../types';
+import { chunkEnd, chunkWords } from '../../../studio/lib/words.mjs';
 
 /** Same arithmetic as studio/lib/timeline.mjs relayout(), so edits redraw instantly before saving. */
 export function relayout(tl: Timeline): Timeline {
@@ -22,29 +23,17 @@ export function relayout(tl: Timeline): Timeline {
 }
 export const cloneTl = (tl: Timeline): Timeline => { const c = JSON.parse(JSON.stringify(tl)) as Timeline; c.tracks.text ||= []; return c; };
 
-type Word = { w: string; start: number; end: number };
-/** Same rule as the caption maker: up to 4 words or 22 characters at a time, never across the end of a sentence. */
-export function chunkWords(words: Word[], max = 4, chars = 22): Word[][] {
-  const out: Word[][] = []; let cur: Word[] = [];
-  const len = () => cur.reduce((n, w) => n + w.w.length + 1, 0);
-  for (const w of words) {
-    if (cur.length && (cur.length >= max || len() + w.w.length > chars)) { out.push(cur); cur = []; }
-    cur.push(w);
-    if (/[.!?…]$/.test(w.w)) { out.push(cur); cur = []; }
-  }
-  if (cur.length) out.push(cur);
-  return out;
-}
 
-/** The caption on screen at time t: its words and which one is being said. */
+/** The caption on screen at time t: its words and which one is being said. The engine uses the same rule (studio/lib/words.mjs). */
 export function captionAt(tl: Timeline, t: number): { words: string[]; active: number } | null {
   if (!tl.settings.captions) return null;
   for (const c of tl.tracks.captions) {
     if (!c.enabled || !c.words.length) continue;
     const local = t - c.start;
     if (local < c.words[0].start - 0.05 || local > c.words[c.words.length - 1].end + 0.2) continue;
-    for (const chunk of chunkWords(c.words)) {
-      if (local < chunk[0].start || local >= Math.max(chunk[chunk.length - 1].end, chunk[0].start + 0.2)) continue;
+    const chunks = chunkWords(c.words);
+    for (const [k, chunk] of chunks.entries()) {
+      if (local < chunk[0].start || local >= chunkEnd(chunks, k)) continue;
       let active = 0; chunk.forEach((w, i) => { if (local >= w.start) active = i; });
       return { words: chunk.map((w) => w.w), active };
     }

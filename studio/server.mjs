@@ -3,12 +3,13 @@
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
-import { DIST_DIR, HOST, PORT, STUDIO_HOME } from './lib/config.mjs';
+import { DIST_DIR, HOST, MODELS_DIR, PORT, STUDIO_HOME } from './lib/config.mjs';
+import { CAPTION_FONTS } from './lib/captions.mjs';
 import { createApi } from './lib/api.mjs';
 import { Studio } from './lib/pipeline.mjs';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.ico': 'image/x-icon', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
+  '.webp': 'image/webp', '.mp4': 'video/mp4', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf', '.ico': 'image/x-icon', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
 
 export async function createApp({ country, dataDir } = {}) {
   const studio = await new Studio().init({ country, dataDir });
@@ -50,6 +51,10 @@ export async function createApp({ country, dataDir } = {}) {
       if (parts[0] === 'media') return serveFile(req, res, studio.store.assetPath(parts[1], parts.slice(2).join('/')), opts);
       if (parts[0] === 'assets-media') return serveFile(req, res, studio.assetFile(parts[1], parts[2]), opts);
       if (parts[0] === 'libmedia') return parts[2] === 'ref.png' ? serveFile(req, res, join(studio.store.libraryDir(parts[1]), 'ref.png'), opts) : json(res, 404, { error: 'Not found' });
+      if (parts[0] === 'caption-fonts') { // the preview draws its captions with the fonts of the export
+        const font = Object.values(CAPTION_FONTS).find((f) => f.file === parts[1]);
+        return font ? serveFile(req, res, join(MODELS_DIR, font.model, font.file), { cache: 'public, max-age=86400' }) : json(res, 404, { error: 'Not found' });
+      }
       if (parts[0] === 'preview') return serveFile(req, res, join(studio.dataDir, 'previews', (parts[1] || '').replace(/[/\\]/g, '').replace(/^\.+/, '')));
       // the built UI
       let file = resolve(dist, `.${normalize(p)}`);

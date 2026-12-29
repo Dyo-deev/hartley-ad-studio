@@ -49,8 +49,17 @@ def sharpness(gray):
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
+def turned(f):
+    """How far a face is turned away from the camera: 0 looks straight at it, 0.5 and more is a side view.
+    (The nose sits between the eyes only as long as the face looks at us.)"""
+    eyes = max(1e-6, float(((f[6] - f[4]) ** 2 + (f[7] - f[5]) ** 2) ** 0.5))
+    across = ((f[6] - f[4]) / eyes, (f[7] - f[5]) / eyes)  # along the line of the eyes, so a tilted head does not count as turned
+    middle = ((f[4] + f[6]) / 2, (f[5] + f[7]) / 2)
+    return abs(float((f[8] - middle[0]) * across[0] + (f[9] - middle[1]) * across[1])) / eyes
+
+
 def analyze(p, progress=None):
-    """params: path. Returns faces (box, score), face sharpness, overall sharpness/exposure."""
+    """params: path. Returns faces (box, score, sharpness, place and turn), overall sharpness/exposure."""
     import cv2
     img = _read(p["path"])
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -61,7 +70,8 @@ def analyze(p, progress=None):
         x, y = max(0, x), max(0, y)
         crop = gray[y:y + h, x:x + w]
         out_faces.append({"box": [x, y, w, h], "score": round(float(f[14]), 3), "sharpness": round(sharpness(crop), 1) if crop.size else 0,
-                          "areaPct": round(100.0 * w * h / (img.shape[0] * img.shape[1]), 2)})
+                          "areaPct": round(100.0 * w * h / (img.shape[0] * img.shape[1]), 2),
+                          "x": round(float(f[0] + f[2] / 2) / img.shape[1], 3), "turn": round(turned(f), 3)})
     hist = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel() / gray.size
     return {"width": img.shape[1], "height": img.shape[0], "faces": out_faces, "sharpness": round(sharpness(gray), 1),
             "meanLuma": round(float(gray.mean()), 1), "clippedBlackPct": round(float(hist[:6].sum() * 100), 2), "clippedWhitePct": round(float(hist[250:].sum() * 100), 2)}

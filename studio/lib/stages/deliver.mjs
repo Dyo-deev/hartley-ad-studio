@@ -1,6 +1,6 @@
 /** Editing and delivery: timeline, subtitles, render and the automatic quality check. */
 import { rmSync } from 'node:fs';
-import { buildSrt } from '../captions.mjs';
+import { CAPTION_FONTS, buildSrt, fontsNeeded } from '../captions.mjs';
 import { runFfmpeg } from '../ffmpeg.mjs';
 import { MODEL_SETS, NEED } from '../needs.mjs';
 import { PRESETS, renderTimeline } from '../render.mjs';
@@ -40,7 +40,7 @@ export const deliverStage = {
     const p = this.store.get(pid);
     if (!p.timeline || p.timeline.outdated) this.assemble(pid);
     const tl = this.store.get(pid).timeline;
-    if (tl.settings.captions && tl.tracks.captions.length || tl.tracks.text?.length) this.requireModels(['font-poppins']);
+    this.requireModels([...new Set(fontsNeeded(tl.settings.captions ? captionLines(tl) : [], tl.tracks.text || [], p.brief.language).map((k) => CAPTION_FONTS[k].model))]);
     return this._submit(pid, {
       kind: 'render', label: `Export: ${PRESETS[preset].label}`, owner: 'ffmpeg', needMB: NEED.render, heavy: true,
       run: async (ctx) => {
