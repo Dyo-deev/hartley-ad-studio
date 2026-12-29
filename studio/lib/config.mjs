@@ -19,12 +19,11 @@ export const PYTHON = process.env.STUDIO_PYTHON
   || firstExisting([
     process.env.STUDIO_VENV && join(process.env.STUDIO_VENV, 'bin', 'python'),
     join(STUDIO_HOME, 'venv', 'bin', 'python'),
-    '/var/tmp/cu-studio/venv/bin/python',
   ])
   || 'python3';
 
 export const FFMPEG = process.env.FFMPEG_PATH
-  || firstExisting(['/opt/freebuff/ffmpeg/bin/ffmpeg', '/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'])
+  || firstExisting(['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'])
   || 'ffmpeg';
 export const FFPROBE = process.env.FFPROBE_PATH
   || firstExisting([join(dirname(FFMPEG), 'ffprobe'), '/usr/bin/ffprobe', '/usr/local/bin/ffprobe'])

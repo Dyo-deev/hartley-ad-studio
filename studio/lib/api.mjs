@@ -6,10 +6,11 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { STUDIO_HOME } from './config.mjs';
 import { CAPTION_STYLES, TEXT_LOOKS, TEXT_SIZES } from './captions.mjs';
-import { LANGUAGE_NAMES, VOICE_FAMILIES, scenesFor } from './director.mjs';
+import { LANGUAGE_NAMES, VOICE_FAMILIES, makeBrief, outline } from './director.mjs';
 import { detect } from './hardware.mjs';
 import * as models from './installer.mjs';
-import { CAMERA_MOVES, GRADES, KOKORO_VOICES, MODES, MUSIC_STYLES, SFX_NAMES, SHOTS, TIMES, WEATHER, describeVoice, getMode } from './modes.mjs';
+import { CAMERA_MOVES, GRADES, KOKORO_VOICES, MODES, MUSIC_STYLES, SFX_NAMES, SHOTS, TIMES, WEATHER, describeVoice } from './modes.mjs';
+import { MOST_CHARACTERS } from './people.mjs';
 import { PRESETS } from './render.mjs';
 import { UPLOAD_LIMITS } from './stages/library.mjs';
 import { TRANSITIONS } from './timeline.mjs';
@@ -56,7 +57,7 @@ export function createApi(studio, { send, clients, json }) {
     modes: MODES.map(({ id, name, blurb, arc, sceneSec, music, grade, cameras }) => ({ id, name, blurb, arc, sceneSec, music, grade, cameras })), languages: Object.keys(VOICE_FAMILIES).map((id) => ({ id, name: LANGUAGE_NAMES[id] })),
     voices: KOKORO_VOICES.map(describeVoice), sfx: SFX_NAMES, musicStyles: MUSIC_STYLES, cameraMoves: CAMERA_MOVES, shots: SHOTS, times: TIMES, weather: WEATHER, grades: GRADES, captionStyles: CAPTION_STYLES, transitions: TRANSITIONS,
     textLooks: TEXT_LOOKS, textSizes: Object.keys(TEXT_SIZES), presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label })), qualities: [{ id: 'draft', label: 'Draft, fastest' }, { id: 'standard', label: 'Standard' }, { id: 'high', label: 'High, more steps' }],
-    videoQualities: entries(VIDEO_QUALITIES), videoKinds: entries(VIDEO_KINDS), visualPlans: entries(VISUAL_PLANS), videoStyles: entries(VIDEO_STYLES), clipCameras: Object.keys(CAMERA_PHRASES),
+    videoQualities: entries(VIDEO_QUALITIES), videoKinds: entries(VIDEO_KINDS), visualPlans: entries(VISUAL_PLANS), videoStyles: entries(VIDEO_STYLES), clipCameras: Object.keys(CAMERA_PHRASES), maxCharacters: MOST_CHARACTERS,
   });
 
   /** Start something that takes a while: answer at once, report progress through the event stream. */
@@ -207,10 +208,9 @@ export function createApi(studio, { send, clients, json }) {
       case 'estimate': if (m === 'POST') {
         const b = await readJson(req);
         if (b.kind === 'clip') { const r = studio.clipRequest({ ...b, prompt: b.prompt || 'an estimate' }); return json(res, 200, { seconds: r.estimate, frames: r.frames, parts: r.parts }); }
-        const brief = { visuals: VISUAL_PLANS[b.visuals] ? b.visuals : 'ai-video', durationSec: Math.max(5, Math.min(90, Number(b.durationSec) || 20)) };
-        const n = scenesFor(brief, getMode(b.mode || 'cinematic'));
-        const ai = brief.visuals === 'ai-video' ? n : brief.visuals === 'mixed' ? Math.min(3, n) : 0;
-        return json(res, 200, { scenes: n, aiScenes: ai, seconds: studio.estimateNew({ scenes: n, aiScenes: ai, pictures: n - ai + (Number(b.characters) || 0), videoQuality: b.videoQuality, sceneSec: brief.durationSec / n, upscale: !!b.upscale, dialogue: !!b.dialogue }), measured: !!studio.speed.video });
+        const brief = makeBrief({ ...b, idea: b.idea || 'not written yet' }); const { scenes, speakers, narrated } = outline(brief); // read exactly like the project will be
+        const seconds = studio.estimateNew({ scenes, characters: brief.characters.length, videoQuality: brief.videoQuality, pace: brief.pace, upscale: brief.upscale });
+        return json(res, 200, { scenes: scenes.length, aiScenes: scenes.filter((s) => s.visualKind !== 'camera-move').length, speakers, narrated, length: Math.round(scenes.reduce((t, s) => t + s.seconds, 0)), seconds, measured: !!studio.speed.video });
       } break;
       case 'models': done = await modelRoutes(req, res, m, parts); break;
       case 'assets': done = await assetRoutes(req, res, m, parts, url); break;

@@ -62,6 +62,7 @@ export interface Options {
   visualPlans: Choice[];
   videoStyles: (Choice & { text: string })[];
   clipCameras: string[];
+  maxCharacters: number;
 }
 
 export interface Job {
