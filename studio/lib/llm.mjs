@@ -30,7 +30,7 @@ export class Llm {
     this.starting = (async () => {
       this.port = await freePort();
       const threads = String(Number(process.env.STUDIO_THREADS || 0) || Math.max(1, (await import('node:os')).cpus().length));
-      const child = spawn(LLAMA_SERVER, ['-m', LLM_MODEL, '--host', '127.0.0.1', '--port', String(this.port), '-c', '5120', '-np', '1', '-t', threads, '--no-webui'],
+      const child = spawn(LLAMA_SERVER, ['-m', LLM_MODEL, '--host', '127.0.0.1', '--port', String(this.port), '-c', '8192', '-np', '1', '-t', threads, '--no-webui'],
         { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LD_LIBRARY_PATH: `${join(LLAMA_SERVER, '..')}:${process.env.LD_LIBRARY_PATH || ''}` } });
       this.child = child;
       this.tail = '';

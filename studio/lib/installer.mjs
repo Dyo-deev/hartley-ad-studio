@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -66,7 +66,8 @@ export function describe(entry, { country = '', cuda = false } = {}) {
   let status = 'not-installed';
   if (a) status = 'installing';
   else if (filesPresent(entry)) status = st?.verified ? 'verified' : 'installed';
-  const unsupported = entry.archive?.platform && entry.archive.platform !== 'linux-x64' ? null : null;
+  const here = `${process.platform}-${process.arch}`;
+  const unsupported = entry.archive?.platform && entry.archive.platform !== here ? `The ready-made build is for ${entry.archive.platform}; this computer is ${here}. ${entry.limits}` : null;
   return { ...base, integration: 'implemented', status, sizeMB, available: status === 'installed' || status === 'verified', verified: st?.verified || null,
     progress: a ? { pct: a.pct, message: a.message } : null, unsupported };
 }
@@ -79,20 +80,37 @@ function freeBytes() {
   try { const s = statfsSync(STUDIO_HOME); return s.bavail * s.bsize; } catch { return Infinity; }
 }
 
-async function download(url, dest, expectedSize, expectedSha, onBytes, signal) {
+const pause = (ms, signal) => new Promise((resolve) => { const t = setTimeout(resolve, ms); signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
+
+/**
+ * Download one file and check it. A dropped connection continues where it stopped (HTTP range requests), also after a
+ * restart: the unfinished ".part" file is kept until its checksum has been verified.
+ */
+export async function download(url, dest, expectedSize, expectedSha, onBytes, signal, { retries = 6, wait = 1500 } = {}) {
   mkdirSync(dirname(dest), { recursive: true });
   const part = `${dest}.part`;
-  const res = await fetch(url, { signal, redirect: 'follow', headers: { 'user-agent': 'cloud-ultra-studio' } });
-  if (!res.ok || !res.body) throw new Error(`Download failed (${res.status}) for ${url}`);
-  const h = createHash('sha256');
-  let got = 0;
-  const counter = new (await import('node:stream')).Transform({
-    transform(chunk, _e, cb) { h.update(chunk); got += chunk.length; onBytes(chunk.length); cb(null, chunk); },
-  });
-  await pipeline(Readable.fromWeb(res.body), counter, createWriteStream(part));
-  const sha = h.digest('hex');
-  if (expectedSize && got !== expectedSize) { rmSync(part, { force: true }); throw new Error(`Size mismatch for ${url}: got ${got}, expected ${expectedSize}`); }
-  if (expectedSha && sha !== expectedSha) { rmSync(part, { force: true }); throw new Error(`Checksum mismatch for ${url}`); }
+  let have = 0;
+  try { have = statSync(part).size; } catch { /* nothing yet */ }
+  if (expectedSize && have > expectedSize) { rmSync(part, { force: true }); have = 0; }
+  if (have) onBytes(have);
+  for (let attempt = 0; !expectedSize || have < expectedSize; attempt++) {
+    try {
+      const res = await fetch(url, { signal, redirect: 'follow', headers: { 'user-agent': 'cloud-ultra-studio', ...(have ? { range: `bytes=${have}-` } : {}) } });
+      if (!res.ok || !res.body) throw Object.assign(new Error(`Download failed (${res.status}) for ${url}`), { fatal: res.status >= 400 && res.status < 500 && res.status !== 429 && res.status !== 408 });
+      if (have && res.status !== 206) { onBytes(-have); have = 0; } // the server does not support continuing: start again
+      const counter = new Transform({ transform(chunk, _e, cb) { have += chunk.length; onBytes(chunk.length); cb(null, chunk); } });
+      await pipeline(Readable.fromWeb(res.body), counter, createWriteStream(part, { flags: have ? 'a' : 'w' }));
+      if (!expectedSize || have >= expectedSize) break;
+      throw new Error('The connection closed early.');
+    } catch (e) {
+      if (signal?.aborted) throw Object.assign(new Error('Download cancelled. What was downloaded is kept, so the next try continues from there.'), { cancelled: true });
+      if (e.fatal || attempt >= retries) throw e;
+      try { have = statSync(part).size; } catch { have = 0; }
+      await pause(wait * (attempt + 1), signal);
+    }
+  }
+  if (expectedSize && have !== expectedSize) { rmSync(part, { force: true }); throw new Error(`Size mismatch for ${url}: got ${have}, expected ${expectedSize}`); }
+  if (expectedSha && (await sha256File(part)) !== expectedSha) { rmSync(part, { force: true }); throw new Error(`Checksum mismatch for ${url}. The damaged file was removed; try again.`); }
   renameSync(part, dest);
 }
 
@@ -134,6 +152,7 @@ export async function install(id, { onProgress } = {}) {
       }
     }
     clearVerified(id);
+    recordVerified(id, { method: 'sha256 on download' });
     state.pct = 100;
     onProgress?.({ id, pct: 100, message: 'Installed' });
     return describe(entry);

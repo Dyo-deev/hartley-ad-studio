@@ -73,6 +73,19 @@ export function procRssMB(pid) {
   } catch { return 0; }
 }
 
+/**
+ * Memory that only this process holds. Model files that are read through memory mapping (the video model) are left out:
+ * the system drops those pages whenever something else needs the space.
+ */
+export function procPrivateMB(pid) {
+  try {
+    const t = readFileSync(`/proc/${pid}/status`, 'utf8');
+    const kb = (k) => Number((t.match(new RegExp(`${k}:\\s+(\\d+)`)) || [])[1] || 0);
+    const own = kb('RssAnon') + kb('RssShmem');
+    return Math.round((own || kb('VmRSS')) / 1024);
+  } catch { return 0; }
+}
+
 export async function detect() {
   const c = cpus();
   const mi = meminfo();
