@@ -1,160 +1,155 @@
-import { useMemo, useState } from 'react';
+/** New video: from an idea (or a finished script) to a project. */
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { navigate, useAction, useGates, useStudio, firstReason } from './core';
-import { Button, Card, Chip, Field, Notice, PageHead, Reason, Seg, Switch, Icon } from './ui';
+import { firstReason, navigate, useAction, useGates, useStudio } from './core';
+import { Button, Card, Field, Icon, Notice, PageHead, Reason, Seg, Switch, WhoFields, approx, plural, title } from './ui';
 import type { Project } from './types';
 
-interface Char { name: string; appearance: string; wardrobe: string; gender: 'female' | 'male' }
+interface Person { name: string; kind?: 'person' | 'animal'; age?: number | null; appearance: string; wardrobe: string; gender: 'female' | 'male' }
+const start = () => ({
+  idea: '', script: '', hasScript: false, mode: 'cinematic', durationSec: 15, visuals: 'ai-video', look: 'cinematic', videoQuality: 'standard', language: 'en-gb', voice: '', speed: 1, speaking: 'narrator' as 'narrator' | 'camera' | 'both', captions: true, captionStyle: 'word-pop',
+  music: 'auto', sfx: true, style: '', quality: 'standard', pace: 'economy' as 'economy' | 'natural', smooth: true, upscale: false, planner: 'auto', people: [] as Person[],
+});
+let kept = start(); // stays while the app is open
 
 export default function Create() {
   const { options, system } = useStudio();
   const gates = useGates();
   const { busy, run } = useAction();
-  const [idea, setIdea] = useState('');
-  const [mode, setMode] = useState('cinematic');
-  const [duration, setDuration] = useState(20);
-  const [language, setLanguage] = useState('en-gb');
-  const [voice, setVoice] = useState('');
-  const [speed, setSpeed] = useState(1);
-  const [quality, setQuality] = useState('standard');
-  const [captions, setCaptions] = useState(true);
-  const [captionStyle, setCaptionStyle] = useState('word-pop');
-  const [music, setMusic] = useState('auto');
-  const [sfx, setSfx] = useState(true);
-  const [script, setScript] = useState('');
-  const [style, setStyle] = useState('');
-  const [planner, setPlanner] = useState<'auto' | 'template'>('auto');
-  const [chars, setChars] = useState<Char[]>([]);
+  const [f, setF] = useState(() => kept);
+  const [estimate, setEstimate] = useState<{ scenes: number; aiScenes: number; seconds: number; measured: boolean } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const player = useRef<HTMLAudioElement | null>(null);
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  useEffect(() => { kept = f; }, [f]);
+  useEffect(() => () => player.current?.pause(), []);
 
-  const caps = system?.capabilities;
-  const m = options?.modes.find((x) => x.id === mode);
-  const voices = useMemo(() => (options?.voices || []).filter((v) => v.lang === language), [options, language]);
-  const sceneCount = m ? Math.max(3, Math.min(10, Math.round(duration / m.sceneSec))) : 0;
-  const perImage = caps?.image.secondsPerImage;
-  const imageCount = sceneCount + chars.length;
-  const llm = caps?.planner.llm;
+  const { visuals, mode, videoQuality, upscale } = f;
+  const spoken = f.hasScript ? f.script.trim().split(/\s+/).filter(Boolean).length : 0;
+  const durationSec = spoken ? Math.max(5, Math.min(90, Math.round(spoken / 2.4))) : f.durationSec; // own words decide the length
+  const people = f.people.length;
+  const llm = !!system?.capabilities.planner.llm && f.planner !== 'template';
+  const dialogue = llm && f.speaking !== 'narrator';
+  useEffect(() => {
+    const t = setTimeout(() => { void api.post<NonNullable<typeof estimate>>('/api/estimate', { visuals, durationSec, mode, videoQuality, upscale, characters: people, dialogue }).then(setEstimate).catch(() => setEstimate(null)); }, 200);
+    return () => clearTimeout(t);
+  }, [visuals, durationSec, mode, videoQuality, upscale, people, dialogue]);
 
-  if (!options || !caps) return null;
+  const voices = useMemo(() => (options?.voices || []).filter((v) => v.lang === f.language), [options, f.language]);
+  if (!options || !system) return null;
+  const caps = system.capabilities;
+  const m = options.modes.find((x) => x.id === mode);
+  const voice = f.voice || undefined; // none: the studio picks one that fits the story
 
-  const body = () => ({
-    idea, mode, durationSec: duration, language, voice: voice || undefined, speed, quality, captions, captionStyle, sfx, script: script || undefined, style: style || undefined,
-    music: music === 'auto' ? undefined : music === 'off' ? false : music, characters: chars.filter((c) => c.name.trim() || c.appearance.trim()),
+  const create = (then: 'plan' | 'produce' | 'blank') => run(then, async () => {
+    const body = { idea: f.idea, mode, durationSec, visuals, look: f.look, videoQuality, language: f.language, voice, speed: f.speed, dialogue, conversation: dialogue && f.speaking === 'both', captions: f.captions, captionStyle: f.captionStyle, music: f.music === 'auto' ? undefined : f.music === 'none' ? false : f.music,
+      sfx: f.sfx, style: f.style, quality: f.quality, pace: f.pace, smooth: f.smooth, upscale, script: f.hasScript ? f.script : '', characters: f.people.filter((p) => p.name.trim()), blank: then === 'blank' };
+    const p = await api.post<Project>('/api/projects', body);
+    if (then !== 'blank') await api.post(`/api/projects/${p.id}/${then}`, { planner: f.planner });
+    kept = start();
+    navigate(`/p/${p.id}/${then === 'blank' ? 'scenes' : 'script'}`);
   });
-  const ideaOk = idea.trim().length >= 3;
-  const create = async (produce: boolean) => {
-    const p = await run(produce ? 'produce' : 'plan', async () => {
-      const proj = await api.post<Project>('/api/projects', body());
-      if (produce) await api.post(`/api/projects/${proj.id}/produce`, { planner });
-      else await api.post(`/api/projects/${proj.id}/plan`, { planner });
-      return proj;
-    });
-    if (p) navigate(`/p/${p.id}/storyboard`);
-  };
-  const produceReason = firstReason(!ideaOk && 'Write your idea first.', gates.runtime, gates.image, gates.motion, gates.tts, gates.render, gates.qc, captions && !caps.captions.available && 'The caption font is not installed. Open Models.');
-  const planReason = firstReason(!ideaOk && 'Write your idea first.');
-  const setChar = (i: number, patch: Partial<Char>) => setChars((cs) => cs.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const listen = () => run('listen', async () => {
+    if (playing) { player.current?.pause(); setPlaying(false); return; }
+    const r = await api.post<{ url: string }>('/api/voices/preview', { voice, speed: f.speed });
+    const a = new Audio(r.url); player.current = a; a.onended = () => setPlaying(false);
+    setPlaying(true); await a.play();
+  });
+  const person = (i: number, p: Partial<Person>) => set({ people: f.people.map((x, k) => (k === i ? { ...x, ...p } : x)) });
+
+  const noIdea = f.idea.trim().length < 3 && 'Write your idea first.';
+  const visualGate = visuals === 'camera-move' ? firstReason(gates.image, gates.motion) : visuals === 'mixed' ? firstReason(gates.textVideo, gates.image, gates.motion) : gates.textVideo;
+  const makeReason = firstReason(noIdea, visualGate, gates.tts, gates.render, f.captions && gates.captions);
 
   return (
     <div className="page create">
-      <PageHead title="Create a video" sub="Describe the idea. The Director writes the script, builds a storyboard, generates every picture and voice locally, edits and renders a 9:16 MP4." />
+      <PageHead title="New video" sub="Write what the video is about. The studio writes the script, makes every scene, records the voice, adds music and captions and exports an upright video for TikTok, Reels and Shorts." />
 
-      <Card title="1. The idea">
-        <Field label="What is the video about?" hint="One or two sentences are enough. The more specific, the better the story.">
-          <textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={4} maxLength={1200} placeholder="e.g. A night-shift librarian finds a book that describes tomorrow in her own handwriting." />
-        </Field>
-        <Field label="Your own narration (optional)" hint="If you paste a script, the Director keeps your wording and splits it across the scenes.">
-          <textarea value={script} onChange={(e) => setScript(e.target.value)} rows={3} maxLength={3000} />
-        </Field>
+      <Card>
+        <Field label="What is your video about?"><textarea rows={4} value={f.idea} maxLength={1200} onChange={(e) => set({ idea: e.target.value })} placeholder="A lighthouse keeper finds a message in a bottle with tomorrow's date on it" /></Field>
+        <div className="mt-s"><Switch checked={f.hasScript} onChange={(v) => set({ hasScript: v })} label="I already have the words" /></div>
+        {f.hasScript && <Field label="Your script" hint={dialogue ? 'Every word is kept. Write a name before a line to let that person say it, for example "Rosa: Good morning!". The narrator reads the other lines.' : 'Every word is kept and divided over the scenes.'}><textarea rows={6} value={f.script} maxLength={3000} onChange={(e) => set({ script: e.target.value })} /></Field>}
       </Card>
 
-      <Card title="2. Production mode">
-        <div className="mode-grid" role="radiogroup" aria-label="Production mode">
-          {options.modes.map((x) => (
-            <button key={x.id} type="button" role="radio" aria-checked={mode === x.id} className={`mode ${mode === x.id ? 'on' : ''}`} onClick={() => setMode(x.id)}>
-              <strong>{x.name}</strong>
-              <span>{x.blurb}</span>
-            </button>
-          ))}
-        </div>
-        {m && <p className="arc"><strong>Story arc:</strong> {m.arc.join(' → ')}</p>}
-      </Card>
-
-      <Card title="3. Length, voice and look">
-        <div className="form-grid">
-          <Field label={`Length: ${duration} seconds`} hint={`About ${sceneCount} scenes of roughly ${m?.sceneSec ?? 5} s each.`}>
-            <input type="range" min={10} max={60} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
-          </Field>
-          <Field label="Language">
-            <select value={language} onChange={(e) => { setLanguage(e.target.value); setVoice(''); }}>{options.languages.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-          </Field>
-          <Field label="Narrator voice" hint={language.startsWith('en') ? undefined : 'No speech recogniser for this language: caption timing is approximate.'}>
-            <select value={voice} onChange={(e) => setVoice(e.target.value)}>
-              <option value="">Default for this language</option>
-              {voices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.gender} · {v.accent}</option>)}
-            </select>
-          </Field>
-          <Field label={`Speaking speed: ${speed.toFixed(2)}×`}>
-            <input type="range" min={0.7} max={1.3} step={0.05} value={speed} onChange={(e) => setSpeed(Number(e.target.value))} />
-          </Field>
-          <Field label="Image quality" hint="Draft is the fastest way to check a story before spending minutes per picture.">
-            <select value={quality} onChange={(e) => setQuality(e.target.value)}>{options.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}</select>
-          </Field>
-          <Field label="Extra visual direction (optional)" hint="Added to every scene's image prompt, e.g. “rainy London, 1990s”.">
-            <input value={style} onChange={(e) => setStyle(e.target.value)} maxLength={200} />
-          </Field>
+      <Card title="Kind of video">
+        <div className="pills" role="radiogroup" aria-label="Kind of video">{options.modes.map((x) => <button key={x.id} type="button" role="radio" aria-checked={x.id === mode} className={`pill ${x.id === mode ? 'on' : ''}`} onClick={() => set({ mode: x.id })}>{x.name}</button>)}</div>
+        {m && <p className="muted small mt-s">{m.blurb} The story goes: {m.arc.map((x) => x.toLowerCase()).join(', ')}.</p>}
+        <div className="form-grid mt-s">
+          {spoken ? <p className="muted small">Length: about {durationSec} s, as long as your words take.</p>
+            : <Field label={`Length: about ${durationSec} s`}><input type="range" min={6} max={60} step={1} value={durationSec} onChange={(e) => set({ durationSec: Number(e.target.value) })} /></Field>}
         </div>
       </Card>
 
-      <Card title="4. Sound and captions">
-        <div className="form-grid">
-          <Field label="Music" hint={`${caps.music.method}: synthesised, not AI-generated.`}>
-            <select value={music} onChange={(e) => setMusic(e.target.value)}>
-              <option value="auto">Automatic for the mode ({m?.music})</option>
-              <option value="off">No music</option>
-              {options.musicStyles.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </Field>
-          <Field label="Captions">
-            <div className="stack">
-              <Switch checked={captions} onChange={setCaptions} label="Burn captions into the video" disabled={!caps.captions.available} />
-              {captions && <select value={captionStyle} onChange={(e) => setCaptionStyle(e.target.value)} aria-label="Caption style">{Object.entries(options.captionStyles).map(([k, d]) => <option key={k} value={k}>{k} — {d}</option>)}</select>}
-            </div>
-          </Field>
-          <Field label="Sound effects"><Switch checked={sfx} onChange={setSfx} label="Add sound effects where the story calls for them" /></Field>
+      <Card title="Pictures">
+        <div className="options" role="radiogroup" aria-label="How scenes are made">{options.visualPlans.map((x) => (
+          <button key={x.id} type="button" role="radio" aria-checked={x.id === visuals} className={`option ${x.id === visuals ? 'on' : ''}`} onClick={() => set({ visuals: x.id })}><strong>{x.label}</strong><span>{x.detail}</span></button>
+        ))}</div>
+        {visuals !== 'camera-move' && !caps.video.available && <Notice tone="warn" title="AI video cannot run here yet">{caps.video.reason}</Notice>}
+        <div className="form-grid mt-s">
+          <Field label="Look"><select value={f.look} onChange={(e) => set({ look: e.target.value })}>{options.videoStyles.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
+          {visuals !== 'camera-move' && <div className="field"><span className="field-label">Video quality</span><Seg label="Video quality" value={videoQuality} onChange={(v) => set({ videoQuality: v })} options={options.videoQualities.map((x) => ({ id: x.id, label: x.label }))} /><span className="field-hint">{options.videoQualities.find((x) => x.id === videoQuality)?.detail}</span></div>}
         </div>
       </Card>
 
-      <Card title="5. Recurring characters (optional)" actions={<Button small icon="plus" disabled={chars.length >= 3} onClick={() => setChars((c) => [...c, { name: '', appearance: '', wardrobe: '', gender: 'female' }])}>Add character</Button>}>
-        {!chars.length && <p className="muted">No fixed characters. The Director may invent them from your idea, or the video can be about places and things. Fixed characters keep the same face and clothing in every scene.</p>}
-        {chars.map((c, i) => (
+      <Card title="Voice, music and captions">
+        <div className="field"><span className="field-label">Who speaks</span>
+          <Seg label="Who speaks" value={llm ? f.speaking : 'narrator'} onChange={(v) => set({ speaking: v as typeof f.speaking })} options={[{ id: 'narrator', label: 'A narrator' }, { id: 'camera', label: 'One person, to the camera', disabled: !llm }, { id: 'both', label: 'Two people, to each other', disabled: !llm }]} />
+          <span className="field-hint">{!llm ? 'People can speak when the AI writer writes the script.' : !dialogue ? 'You hear a voice, and see what it tells about.' : `Every second scene shows ${f.speaking === 'both' ? 'the two talking' : 'the person talking'}; the scenes between show what it is about. ${caps.lipSync.available ? 'Lips follow the voices.' : `Lips do not follow the voices: ${caps.lipSync.reason.replace(/^./, (x) => x.toLowerCase())}`}`}</span></div>
+        <div className="form-grid mt-s">
+          <Field label="Language"><select value={f.language} onChange={(e) => set({ language: e.target.value, voice: '' })}>{options.languages.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+          <div className="field"><label className="field-label" htmlFor="new-voice">Voice</label>
+            <div className="row tight"><select id="new-voice" value={f.voice} onChange={(e) => { player.current?.pause(); setPlaying(false); set({ voice: e.target.value }); }}><option value="">Fits the story</option>{voices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.gender})</option>)}</select>
+              <Button type="button" icon={playing ? 'pause' : 'play'} busy={busy === 'listen'} reason={firstReason(gates.tts, !f.voice && 'Choose a voice to hear it.')} onClick={() => void listen()}>{playing ? 'Stop' : 'Listen'}</Button></div></div>
+          <Field label="Music"><select value={f.music} onChange={(e) => set({ music: e.target.value })}><option value="auto">Matches the kind of video</option><option value="none">No music</option>{options.musicStyles.map((s) => <option key={s} value={s}>{title(s)}</option>)}</select></Field>
+          {f.captions && <Field label="Caption style" hint={options.captionStyles[f.captionStyle]}><select value={f.captionStyle} onChange={(e) => set({ captionStyle: e.target.value })}>{Object.keys(options.captionStyles).map((k) => <option key={k} value={k}>{title(k)}</option>)}</select></Field>}
+        </div>
+        <div className="row wrap mt-s">
+          <div className="switches">
+            <Switch checked={f.captions} onChange={(v) => set({ captions: v })} label="Captions" />
+            <Switch checked={f.sfx} onChange={(v) => set({ sfx: v })} label="Sound effects" />
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Who is in the video" actions={<Button small icon="plus" disabled={people >= 3} onClick={() => set({ people: [...f.people, { name: '', appearance: '', wardrobe: '', gender: 'female' }] })}>Add a person</Button>}>
+        {!people ? <p className="muted small">Optional. Without this the script invents people only when the story needs them. A person you describe here looks the same in every scene.</p> : f.people.map((p, i) => (
           <div key={i} className="char-row">
-            <Field label="Name"><input value={c.name} onChange={(e) => setChar(i, { name: e.target.value })} maxLength={40} /></Field>
-            <Field label="Voice type"><select value={c.gender} onChange={(e) => setChar(i, { gender: e.target.value as Char['gender'] })}><option value="female">Female voice</option><option value="male">Male voice</option></select></Field>
-            <Field label="Appearance" hint="Age, hair, face, build. Fictional people only." wide><input value={c.appearance} onChange={(e) => setChar(i, { appearance: e.target.value })} maxLength={200} placeholder="woman in her 30s, shoulder-length auburn hair, freckles" /></Field>
-            <Field label="Wardrobe" wide><input value={c.wardrobe} onChange={(e) => setChar(i, { wardrobe: e.target.value })} maxLength={120} placeholder="green wool coat, grey scarf" /></Field>
-            <Button small variant="ghost" icon="trash" onClick={() => setChars((cs) => cs.filter((_, j) => j !== i))} aria-label={`Remove character ${i + 1}`}>Remove</Button>
+            <Field label="Name"><input value={p.name} maxLength={40} onChange={(e) => person(i, { name: e.target.value })} /></Field>
+            <WhoFields value={p} onChange={(w) => person(i, w)} />
+            <Field label="Looks"><input value={p.appearance} maxLength={200} onChange={(e) => person(i, { appearance: e.target.value })} placeholder={p.kind === 'animal' ? 'golden retriever, light fur' : 'grey beard, blue eyes'} /></Field>
+            <Field label="Clothes"><input value={p.wardrobe} maxLength={120} onChange={(e) => person(i, { wardrobe: e.target.value })} placeholder={p.kind === 'animal' ? 'red collar' : 'dark blue wool coat'} /></Field>
+            <Button small variant="ghost" icon="trash" onClick={() => set({ people: f.people.filter((_, k) => k !== i) })}>Remove</Button>
           </div>
         ))}
       </Card>
 
-      <Card title="6. Script writer and estimate">
-        <Seg label="Script writer" value={planner} onChange={setPlanner} options={[
-          { id: 'auto', label: llm ? 'Local language model' : 'Automatic (template)' },
-          { id: 'template', label: 'Template planner' }]} />
-        {!llm && <Notice tone="warn" title="The local language model is not installed.">The Director will use the template planner, which builds the structure from your idea but cannot write a real script. Install “Qwen3 4B” and “llama.cpp” in Models for a written script, or paste your own narration above.</Notice>}
-        <ul className="estimate">
-          <li><Icon name="film" size={16} /> {sceneCount} scenes, {imageCount} pictures to generate</li>
-          <li><Icon name="clock" size={16} /> {perImage ? `About ${Math.round(perImage / 60 * 10) / 10} min per picture at standard quality on this CPU, so roughly ${Math.round((imageCount * perImage) / 60)} min of picture generation alone` : 'Generation time depends on this machine'}</li>
-          <li><Icon name="camera" size={16} /> Camera moves are depth-based motion on real pictures, not generated video</li>
-          <li><Icon name="mic" size={16} /> Speech is voice-over: characters are never shown speaking</li>
-        </ul>
-        <div className="row wrap">
-          <Button variant="primary" icon="film" busy={busy === 'produce'} reason={produceReason} onClick={() => void create(true)}>Produce full video</Button>
-          <Button icon="edit" busy={busy === 'plan'} reason={planReason} onClick={() => void create(false)}>Write script &amp; storyboard only</Button>
-          {llm !== undefined && <Chip tone={llm ? 'ok' : 'warn'}>{llm ? 'Local language model ready' : 'Template planner'}</Chip>}
+      <details className="card"><summary>More settings</summary>
+        <div className="form-grid mt-s">
+          <Field label="Extra style notes" hint="Added to every scene, in English."><input value={f.style} maxLength={200} onChange={(e) => set({ style: e.target.value })} placeholder="rainy evening, warm window light" /></Field>
+          <Field label="Script written by"><select value={f.planner} onChange={(e) => set({ planner: e.target.value })}><option value="auto">AI writer{caps.planner.llm ? '' : ' (not installed)'}</option><option value="template">Simple template, no AI writing</option></select></Field>
+          <Field label={`Speaking speed: ${f.speed.toFixed(2)}`}><input type="range" min={0.8} max={1.25} step={0.05} value={f.speed} onChange={(e) => set({ speed: Number(e.target.value) })} /></Field>
+          <Field label="Speed of movement"><select value={f.pace} onChange={(e) => set({ pace: e.target.value as typeof f.pace })}><option value="economy">Slightly slowed down (faster to make)</option><option value="natural">Close to real time (slower to make)</option></select></Field>
+          <Field label="Quality of still pictures"><select value={f.quality} onChange={(e) => set({ quality: e.target.value })}>{options.qualities.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></Field>
         </div>
-        <Reason>{produceReason && ideaOk ? produceReason : null}</Reason>
-      </Card>
+        <div className="switches">
+          <Switch checked={f.smooth} onChange={(v) => set({ smooth: v })} disabled={!caps.video.smooth} label="Smooth motion (in-between frames, 30 fps)" />
+          <Switch checked={f.upscale} onChange={(v) => set({ upscale: v })} disabled={!caps.video.upscale} label="Sharpen clips with Real-ESRGAN (much slower, small gain)" />
+        </div>
+      </details>
+
+      <section className="card summary">
+        <div className="grow">
+          <strong>{estimate ? `${plural(estimate.scenes, 'scene')}, ${estimate.aiScenes ? `${plural(estimate.aiScenes, 'AI clip')}` : 'no AI video'}` : ' '}</strong>
+          <p className="muted small">{estimate ? `Making everything takes ${approx(estimate.seconds)} on this computer. You can close the page: the work goes on.` : ''}</p>
+        </div>
+        <div className="row wrap">
+          <Button variant="primary" icon="text" busy={busy === 'plan'} reason={noIdea || null} onClick={() => void create('plan')}>Write the script</Button>
+          <Button icon="film" busy={busy === 'produce'} reason={makeReason} onClick={() => void create('produce')}>Make everything now</Button>
+          <Button variant="ghost" busy={busy === 'blank'} reason={noIdea || null} onClick={() => void create('blank')}>Start empty</Button>
+        </div>
+        <Reason>{noIdea || makeReason}</Reason>
+        <p className="muted small"><Icon name="info" size={14} /> "Write the script" lets you read and change it before the slow part starts.</p>
+      </section>
     </div>
   );
 }
