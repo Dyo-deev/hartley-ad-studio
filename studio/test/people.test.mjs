@@ -61,6 +61,14 @@ test('what the author wrote about a person is final, whatever the language model
   assert.deepEqual([tom.name, tom.gender, tom.age], ['Tom', 'male', 30]);
 });
 
+test('clothes: nobody wears an apron on bare skin, and clothes are not said twice', () => {
+  const said = (appearance, wardrobe, kind) => looks(person({ name: 'x', kind, appearance, wardrobe }));
+  assert.equal(said('silver hair, wears a white apron with flour stains', 'white apron'), 'silver hair, wearing white apron, over a plain long-sleeved shirt');
+  assert.equal(said('messy hair', 'faded green jacket, leather apron'), 'messy hair, wearing faded green jacket, leather apron');
+  assert.equal(said('grey beard', 'apron over a checked shirt'), 'grey beard, wearing apron over a checked shirt');
+  assert.equal(said('golden fur', 'red collar', 'animal'), 'golden fur, with red collar'); assert.equal(said('short hair, wears glasses', ''), 'short hair, wears glasses');
+});
+
 test('a conversation: two people in the picture, every line with its speaker, and mouths that take turns', () => {
   const brief = makeBrief({ idea: 'A baker and her apprentice', conversation: true });
   assert.equal(brief.dialogue, true);

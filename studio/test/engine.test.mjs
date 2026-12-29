@@ -7,7 +7,7 @@ import { Scheduler } from '../lib/scheduler.mjs';
 import { buildAss, chunkWords } from '../lib/captions.mjs';
 import { buildTimeline, relayout, sanitizeTimeline } from '../lib/timeline.mjs';
 import { buildGraph, PRESETS } from '../lib/render.mjs';
-import { faceForward, makeBrief, normalizePlan, planFromTemplate, scenePrompt, scenesFor, scriptScenes, shareOut, wholeSentences } from '../lib/director.mjs';
+import { faceForward, makeBrief, normalizePlan, outline, planFromTemplate, scenePrompt, scenesFor, scriptScenes, shareOut, wholeSentences } from '../lib/director.mjs';
 import { MODES, getMode, describeVoice, sceneCountFor, KOKORO_VOICES } from '../lib/modes.mjs';
 import { CATALOGUED, IMPLEMENTED, territoryBlock, byId } from '../lib/registry.mjs';
 import { Store } from '../lib/store.mjs';
@@ -193,6 +193,37 @@ test('director: a script with speakers becomes scenes in which everybody says th
     assert.deepEqual(plan.scenes[1].characterIds.map(name), ['Rosa', 'Omar']); assert.equal(plan.scenes[1].lipFace, 'both');
     assert.deepEqual(plan.scenes[2].characterIds.map(name), ['Omar']); assert.ok(plan.scenes[2].lipSync && !plan.scenes[3].lipSync);
   }
+});
+
+test('director: nobody loses their lines, and only people count as speakers', () => {
+  const mode = getMode('cinematic'); const brief = (script, more = {}) => makeBrief({ idea: 'A bakery', script, dialogue: true, ...more });
+  const read = (b) => scriptScenes(b, mode).map((s) => [s.narration, ...s.lines.map((l) => `${l.speaker}|${l.line}`)]);
+  assert.deepEqual(read(brief('Narrator: The oven wakes up.\nVoice-over: So does she.\nRosa: Morning!')), [['The oven wakes up. So does she.'], ['', 'Rosa|Morning!']]);
+  assert.deepEqual(read(brief('Remember: never open it.\nThe secret of good bread is simple: time.')).flat().join(' '), 'Remember: never open it. The secret of good bread is simple: time.');
+  // the model forgot Omar and Ada, and invented others instead
+  const b = brief('Rosa: Ready?\nOmar: Almost.\nAda: Now!');
+  const others = ['Tom', 'Kim', 'Lee', 'Max', 'Zoe', 'Rosa Klein'].map((name) => ({ name, kind: 'person', gender: 'female', age: 40, role: 'guest', appearance: 'x', wardrobe: 'x' }));
+  const plan = normalizePlan({ title: 'x', characters: others, locations: [], scenes: [{ visual: 'x', action: 'x', characters: ['Tom'] }, { visual: 'x', action: 'x', characters: [] }] }, b, 'llm');
+  assert.deepEqual(plan.scenes.flatMap((s) => s.dialogue.map((d) => `${plan.characters.find((c) => c.id === d.characterId).name}|${d.line}`)), ['Rosa Klein|Ready?', 'Omar|Almost.', 'Ada|Now!']);
+  assert.equal(plan.characters.length, 6); assert.notEqual(plan.characters[1].voice, plan.characters[2].voice);
+  assert.throws(() => brief('ABCDEFG'.split('').map((x) => `${x}nna: Hello.`).join('\n')), /At most 6 people/);
+});
+
+test('director: Chinese and Japanese texts have no spaces and still get their scenes', () => {
+  const script = '清晨四点，烤炉醒了。面包师罗莎已经在揉面。她的祖父教过她耐心。每一条面包都有自己的声音。你听，它在唱歌。'; const mode = getMode('cinematic');
+  const brief = makeBrief({ idea: '面包店', script, language: 'cmn' });
+  const scenes = scriptScenes(brief, mode);
+  assert.ok(scenes.length >= 2 && scenes.length <= 4, `${scenes.length} scenes`); assert.equal(scenes.map((s) => s.narration).join('').replace(/\s/g, ''), script);
+  assert.ok(brief.durationSec >= 9 && brief.durationSec <= 14, `${brief.durationSec} s`);
+  assert.equal(wholeSentences(script, 10).replace(/\s/g, ''), '清晨四点，烤炉醒了。面包师罗莎已经在揉面。');
+});
+
+test('director: what is known before anything is written', () => {
+  const talk = outline(makeBrief({ idea: 'A bakery', durationSec: 15, conversation: true }));
+  assert.ok(talk.scenes[0].talks === 2 && talk.scenes[1].talks === 0 && talk.scenes[0].seconds > talk.scenes[1].seconds); assert.deepEqual(talk.speakers, []);
+  assert.deepEqual(talk.scenes.slice(0, 2).map((s) => s.visualKind), ['photo-video', 'ai-video'], 'people start from their picture');
+  const own = outline(makeBrief({ idea: 'A bakery', dialogue: true, visuals: 'camera-move', script: 'The oven wakes up at four in the morning.\nRosa: Is it ready?\nOmar: Almost.' }));
+  assert.deepEqual([own.speakers, own.narrated, own.scenes.map((s) => s.talks)], [['Rosa', 'Omar'], true, [0, 2]]);
 });
 
 test('director: sound effects must be justified by the scene text; music follows the mode', async () => {
