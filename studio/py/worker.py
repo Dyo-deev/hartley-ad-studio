@@ -27,8 +27,8 @@ def send(obj):
         _real_stdout.flush()
 
 
-ALLOWED = {"image", "motion", "speech", "faces", "synth"}
-HEAVY = {"image"}  # the sampler is ~5 GB: never keep it loaded next to other models
+ALLOWED = {"image", "motion", "speech", "faces", "synth", "video", "enhance", "media", "lipsync"}
+HEAVY = {"image", "video", "lipsync"}  # big samplers: never keep other models loaded next to them
 inbox = queue.Queue()
 
 
