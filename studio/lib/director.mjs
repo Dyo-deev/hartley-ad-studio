@@ -331,6 +331,7 @@ export function normalizePlan(raw, brief, planner) {
     s.lipFace = mouthOf(s.characterIds, s.dialogue);
     if (!TALK_SHOTS.includes(s.shot)) s.shot = 'medium shot'; // the mouth has to be visible
     s.visual = faceForward(s.visual); s.action = faceForward(s.action);
+    s.camera = 'static'; // while somebody speaks towards the camera it stays still, or the speaker leaves the picture (see videoPrompt)
   }
   if (!scenes.length) throw new Error('The plan has no scenes.');
   for (const s of scenes) {
@@ -339,7 +340,8 @@ export function normalizePlan(raw, brief, planner) {
     delete s._sfxPicks;
   }
   scenes.forEach((s, i) => {
-    const prev = scenes[i - 1]?.camera;
+    if (s.lipSync) return; // a talking scene keeps its still camera
+    const prev = scenes[i - 1] && !scenes[i - 1].lipSync ? scenes[i - 1].camera : null;
     if (s.camera === 'static' || s.camera === prev) {
       const pool = mode.cameras.filter((c) => c !== prev && c !== 'static');
       s.camera = pool[i % pool.length] || 'push_in';
