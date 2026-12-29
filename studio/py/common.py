@@ -1,8 +1,13 @@
 """Shared helpers for the Cloud Ultra Studio AI worker."""
 import gc
 import os
+import sys
 import threading
 import time
+
+# OpenVINO's converter reports usage statistics to its makers when this optional package is present. The studio works
+# privately on the user's computer, so the package is hidden before OpenVINO is ever imported.
+sys.modules["openvino_telemetry"] = None
 
 HOME = os.environ.get("STUDIO_HOME", os.path.expanduser("~/.cache/cloud-ultra-studio"))
 MODELS = os.path.join(HOME, "models")
@@ -25,6 +30,14 @@ def model_path(*parts):
 
 def threads():
     return max(1, int(os.environ.get("STUDIO_THREADS", os.cpu_count() or 1)))
+
+
+def openvino_config(hyper=True, **extra):
+    """
+    Settings for OpenVINO on the processor. It leaves half of the processors idle when they come in pairs that share a
+    core, which is also how many virtual machines present real ones. Using all of them was 1.5 times faster here.
+    """
+    return {"INFERENCE_NUM_THREADS": threads(), "ENABLE_HYPER_THREADING": hyper, "NUM_STREAMS": 1, "INFERENCE_PRECISION_HINT": "f32", **extra}
 
 
 def release_memory():

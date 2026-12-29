@@ -4,6 +4,21 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 
 const rid = (p) => `${p}_${randomBytes(4).toString('hex')}`;
+const VERSION = 2;
+
+/** Projects made before scenes could hold generated video: fill in what was added since, keep everything else. */
+export function upgrade(p) {
+  if ((p.version || 1) >= VERSION) return p;
+  p.brief = { visuals: 'camera-move', look: 'cinematic', videoQuality: 'standard', quality: 'standard', pace: 'economy', smooth: true, upscale: false, dialogue: false, ...p.brief };
+  for (const s of p.plan?.scenes || []) {
+    Object.assign(s, { action: '', videoPrompt: '', visualKind: 'camera-move', seconds: null, upload: null, problem: null, dialogue: [], lipSync: false, lipFace: 'largest', ...s });
+    if (s.motion && !s.motion.kind) s.motion = { kind: 'camera-move', raw: null, poster: s.image?.path || null, fitStale: false, covers: true, versions: [], ...s.motion };
+  }
+  if (p.timeline) { p.timeline.tracks.text ||= []; p.timeline.settings.captionPosition ||= 'low'; }
+  p.renders ||= [];
+  p.version = VERSION;
+  return p;
+}
 
 export class Store {
   constructor(dataDir) {
@@ -37,16 +52,16 @@ export class Store {
         const p = this.get(name);
         const rendered = p.renders?.[0];
         out.push({ id: p.id, title: p.plan?.title || p.brief.idea.slice(0, 60), idea: p.brief.idea, mode: p.brief.mode, status: p.status, createdAt: p.createdAt, updatedAt: p.updatedAt,
-          scenes: p.plan?.scenes?.length || 0, thumbnail: p.plan?.scenes?.find((s) => s.image?.path)?.image.path || null, render: rendered ? { id: rendered.id, path: rendered.path, duration: rendered.duration } : null });
+          scenes: p.plan?.scenes?.length || 0, thumbnail: p.plan?.scenes?.map((s) => s.motion?.poster || s.image?.path || s.upload?.poster).find(Boolean) || null, production: p.production?.state || null, render: rendered ? { id: rendered.id, path: rendered.path, duration: rendered.duration } : null });
       } catch { /* skip corrupt */ }
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   create(brief) {
-    const id = rid('p').replace('p_', 'p_');
+    const id = rid('p');
     const now = Date.now();
-    const project = { id, version: 1, status: 'draft', createdAt: now, updatedAt: now, brief, plan: null, timeline: null, renders: [], qc: null, history: [{ at: now, event: 'created' }] };
+    const project = { id, version: VERSION, status: 'draft', createdAt: now, updatedAt: now, brief, plan: null, timeline: null, renders: [], qc: null, history: [{ at: now, event: 'created' }] };
     mkdirSync(join(this.root(id), 'assets'), { recursive: true });
     this.cache.set(id, project);
     this.#write(id);
@@ -57,7 +72,7 @@ export class Store {
     if (this.cache.has(id)) return this.cache.get(id);
     const file = join(this.root(id), 'project.json');
     if (!existsSync(file)) throw Object.assign(new Error('Project not found.'), { status: 404 });
-    const p = JSON.parse(readFileSync(file, 'utf8'));
+    const p = upgrade(JSON.parse(readFileSync(file, 'utf8')));
     this.cache.set(id, p);
     return p;
   }
@@ -123,7 +138,7 @@ export class Store {
     mkdirSync(dir, { recursive: true });
     cpSync(this.assetPath(projectId, character.reference.image), join(dir, 'ref.png'));
     if (character.reference.embedding && existsSync(this.assetPath(projectId, character.reference.embedding))) cpSync(this.assetPath(projectId, character.reference.embedding), join(dir, 'ref.pt'));
-    const profile = { id, name: character.name, role: character.role, gender: character.gender, appearance: character.appearance, wardrobe: character.wardrobe, voice: character.voice,
+    const profile = { id, name: character.name, role: character.role, kind: character.kind || 'person', gender: character.gender, age: character.age ?? null, appearance: character.appearance, wardrobe: character.wardrobe, voice: character.voice,
       savedAt: Date.now(), hasEmbedding: existsSync(join(dir, 'ref.pt')) };
     writeFileSync(join(dir, 'profile.json'), JSON.stringify(profile, null, 1));
     return profile;
