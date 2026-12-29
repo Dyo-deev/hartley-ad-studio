@@ -6,7 +6,6 @@ const P: Record<string, string> = {
   folder: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z',
   models: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5',
   system: 'M5 4h14v10H5zM9 20h6M12 14v6',
-  legacy: 'M14 4h6v6M20 4l-9 9M18 14v5H5V6h5',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   play: 'M7 4.5v15l12-7.5z',
   pause: 'M8 5v14M16 5v14',
@@ -37,6 +36,16 @@ const P: Record<string, string> = {
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
   skip: 'M6 5v14M10 12l9-7v14z',
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  text: 'M5 6h14M12 6v13M9 19h6',
+  clip: 'M4 6h11v12H4zM15 10l5-3v10l-5-3z',
+  wand: 'M4 20 15 9M14 4v3M12.5 5.5h3M19 10v3M17.5 11.5h3M17 3.5h.01M20.5 6.5h.01',
+  copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14M6 13l6 6 6-6',
+  captions: 'M3 6h18v12H3zM7 14h5M15 14h2M7 10.5h2M12 10.5h5',
+  extend: 'M4 5v14M20 5v14M7 12h9M12.5 8.5 16 12l-3.5 3.5',
 };
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   return (
@@ -123,6 +132,20 @@ export function Notice({ tone = 'info', title, children, action }: { tone?: Tone
   );
 }
 
+/** A dialog: Escape and a tap outside close it, focus stays inside while it is open. */
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); return () => d?.close(); }, []);
+  return (
+    <dialog ref={ref} className={`dlg ${wide ? 'wide' : ''}`} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dlg-in">
+        <header className="dlg-head"><h3>{title}</h3><button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="x" /></button></header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="empty"><h3>{title}</h3>{children && <p>{children}</p>}{action}</div>;
 }
@@ -143,6 +166,17 @@ export function PageHead({ title, sub, actions }: { title: string; sub?: ReactNo
 // ------------------------------------------------------------------------------------------------ formatting
 export const fmtTime = (s: number) => { const m = Math.floor(s / 60); const r = s - m * 60; return `${m}:${r.toFixed(1).padStart(4, '0')}`; };
 export const fmtSecs = (s: number | null | undefined) => (s == null ? '' : `${s.toFixed(1)} s`);
+/** Estimates are rounded so nobody reads them as exact. */
+export const approx = (s: number) => {
+  if (s < 50) return `about ${Math.max(5, Math.round(s / 5) * 5)} s`;
+  const m = Math.max(1, Math.round(s / 60));
+  if (m < 60) return `about ${m} min`;
+  const r = Math.round((m % 60) / 5) * 5;
+  const h = Math.floor(m / 60) + (r === 60 ? 1 : 0);
+  return `about ${h} h${r && r !== 60 ? ` ${r} min` : ''}`;
+};
+export const elapsed = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : m ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; };
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const fmtMB = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
 export const fmtBytes = (b: number) => fmtMB(b / 1048576);
 export const fmtDate = (t: number) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -172,4 +206,16 @@ export function useOutsideClose(open: boolean, close: () => void) {
     return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
   }, [open, close]);
   return ref;
+}
+
+/** Woman, man or animal, and how old: said plainly, because the picture and video models go wrong without it. */
+export type Who = { kind?: string; gender: string; age?: number | null };
+export function WhoFields({ value: v, onChange }: { value: Who; onChange: (p: { kind?: 'person' | 'animal'; gender?: 'female' | 'male'; age?: number | null }) => void }) {
+  const who = v.kind === 'animal' ? 'animal' : v.gender === 'male' ? 'man' : 'woman';
+  return (
+    <>
+      <Field label="Who"><select value={who} onChange={(e) => onChange(e.target.value === 'animal' ? { kind: 'animal' } : { kind: 'person', gender: e.target.value === 'man' ? 'male' : 'female' })}><option value="woman">Woman or girl</option><option value="man">Man or boy</option><option value="animal">Animal</option></select></Field>
+      {who !== 'animal' && <Field label="Age"><input inputMode="numeric" maxLength={3} value={v.age ?? ''} placeholder="60" onChange={(e) => { const n = e.target.value; if (/^\d{0,3}$/.test(n) && Number(n) <= 110) onChange({ age: n ? Number(n) : null }); }} /></Field>}
+    </>
+  );
 }
