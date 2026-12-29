@@ -1,26 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { api, ApiError } from './api';
-import type { Job, Options, Project, SystemInfo, Usage } from './types';
+import type { Asset, Job, Options, Project, SystemInfo, Usage } from './types';
 
 // ------------------------------------------------------------------------------------------------ router
 function subscribeHash(cb: () => void) { window.addEventListener('hashchange', cb); return () => window.removeEventListener('hashchange', cb); }
 export function useHash(): string { return useSyncExternalStore(subscribeHash, () => window.location.hash || '#/', () => '#/'); }
 export function navigate(path: string) { window.location.hash = path.startsWith('#') ? path : `#${path}`; }
 
-export type Route =
-  | { name: 'create' }
-  | { name: 'projects' }
-  | { name: 'models' }
-  | { name: 'system' }
-  | { name: 'project'; id: string; tab: string };
+const PAGES = ['new', 'text-to-video', 'image-to-video', 'projects', 'library', 'models', 'settings'] as const;
+export type Page = 'home' | 'project' | (typeof PAGES)[number];
+export interface Route { page: Page; id: string; tab: string; query: URLSearchParams }
 
 export function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
-  if (parts[0] === 'p' && parts[1]) return { name: 'project', id: parts[1], tab: parts[2] || 'storyboard' };
-  if (parts[0] === 'projects') return { name: 'projects' };
-  if (parts[0] === 'models') return { name: 'models' };
-  if (parts[0] === 'system') return { name: 'system' };
-  return { name: 'create' };
+  const [path, q = ''] = hash.replace(/^#\/?/, '').split('?');
+  const parts = path.split('/').filter(Boolean);
+  const query = new URLSearchParams(q);
+  if (parts[0] === 'p' && parts[1]) return { page: 'project', id: parts[1], tab: parts[2] || 'script', query };
+  if (parts[0] === 'system') return { page: 'settings', id: '', tab: '', query };
+  const page = PAGES.find((x) => x === parts[0]);
+  return { page: page || 'home', id: '', tab: parts[1] || '', query };
 }
 
 // ------------------------------------------------------------------------------------------------ event bus (SSE)
@@ -50,6 +48,8 @@ interface Ctx {
   options: Options | null;
   usage: Usage | null;
   jobs: { active: Job[]; history: Job[] };
+  /** The media library, newest first, kept up to date by events. */
+  assets: Asset[];
   sseOk: boolean;
   bus: Bus;
   toasts: ToastItem[];
@@ -70,6 +70,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<Options | null>(null);
   const [usage, setUsage] = useState<Usage | null>(null);
   const [jobs, setJobs] = useState<{ active: Job[]; history: Job[] }>({ active: [], history: [] });
+  const [assets, setAssets] = useState<Asset[]>([]);
   const [sseOk, setSseOk] = useState(true);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confirmState, setConfirmState] = useState<Ctx['confirmState']>(null);
@@ -89,11 +90,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     setBoot('loading');
     try {
-      const [sys, opts, jobsSnap] = await Promise.all([
+      const [sys, opts, jobsSnap, lib] = await Promise.all([
         api.get<SystemInfo>('/api/system'), api.get<Options>('/api/options'),
-        api.get<{ running: Job[]; queued: Job[]; history: Job[] }>('/api/jobs'),
+        api.get<{ running: Job[]; queued: Job[]; history: Job[] }>('/api/jobs'), api.get<{ assets: Asset[] }>('/api/assets'),
       ]);
-      setSystem(sys); setOptions(opts);
+      setSystem(sys); setOptions(opts); setAssets(lib.assets);
       setJobs({ active: [...jobsSnap.running, ...jobsSnap.queued], history: jobsSnap.history.slice(0, 40) });
       setBoot('ready');
     } catch (e) {
@@ -121,47 +122,62 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       });
       bus.emit('job', j);
     });
+    es.addEventListener('asset', (e) => {
+      const a = parse(e as MessageEvent) as (Asset & { deleted?: boolean }) | null;
+      if (!a) return;
+      setAssets((cur) => (a.deleted ? cur.filter((x) => x.id !== a.id) : cur.some((x) => x.id === a.id) ? cur.map((x) => (x.id === a.id ? a : x)) : [a, ...cur]));
+      bus.emit('asset', a);
+    });
+    es.addEventListener('system', () => void refreshSystem().catch(() => {}));
     for (const name of ['project', 'production', 'install', 'models']) es.addEventListener(name, (e) => { const d = parse(e as MessageEvent); bus.emit(name, d); });
     return () => es.close();
-  }, [boot, bus]);
+  }, [boot, bus, refreshSystem]);
 
   // a dropped stream that comes back may have missed events: resync
   const wasDown = useRef(false);
   useEffect(() => {
     if (!sseOk) { wasDown.current = true; return; }
-    if (wasDown.current && boot === 'ready') { wasDown.current = false; void api.get<{ running: Job[]; queued: Job[]; history: Job[] }>('/api/jobs').then((s) => setJobs({ active: [...s.running, ...s.queued], history: s.history.slice(0, 40) })).catch(() => {}); bus.emit('resync', null); }
+    if (wasDown.current && boot === 'ready') { wasDown.current = false; void api.get<{ running: Job[]; queued: Job[]; history: Job[] }>('/api/jobs').then((s) => setJobs({ active: [...s.running, ...s.queued], history: s.history.slice(0, 40) })).catch(() => {}); void api.get<{ assets: Asset[] }>('/api/assets').then((r) => setAssets(r.assets)).catch(() => {}); bus.emit('resync', null); }
   }, [sseOk, boot, bus]);
 
-  const value: Ctx = { boot, bootError, system, options, usage, jobs, sseOk, bus, toasts, toast, dismissToast, confirm, confirmState, retry: () => void load(), refreshSystem };
+  const value: Ctx = { boot, bootError, system, options, usage, jobs, assets, sseOk, bus, toasts, toast, dismissToast, confirm, confirmState, retry: () => void load(), refreshSystem };
   return <StudioCtx.Provider value={value}><div className="cu">{children}<ConfirmHost setState={setConfirmState} state={confirmState} /></div></StudioCtx.Provider>;
 }
 
 function ConfirmHost({ state, setState }: { state: Ctx['confirmState']; setState: (s: Ctx['confirmState']) => void }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (state) ref.current?.focus(); }, [state]);
-  useEffect(() => {
-    if (!state) return undefined;
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { state.resolve(false); setState(null); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [state, setState]);
+  const box = useRef<HTMLDialogElement>(null);
+  const no = useRef<HTMLButtonElement>(null);
+  const yes = useRef<HTMLButtonElement>(null);
+  // a real dialog, because the question can come up while another window is open
+  useEffect(() => { if (!state) return; box.current?.showModal(); (state.danger ? no : yes).current?.focus(); }, [state]);
   if (!state) return null;
   const done = (v: boolean) => { state.resolve(v); setState(null); };
   return (
-    <div className="cu-modal-back" onMouseDown={(e) => { if (e.target === e.currentTarget) done(false); }}>
-      <div className="cu-modal" role="alertdialog" aria-modal="true" aria-labelledby="cu-confirm-title">
+    <dialog ref={box} className="dlg ask" role="alertdialog" aria-labelledby="cu-confirm-title" onCancel={(e) => { e.preventDefault(); done(false); }} onMouseDown={(e) => { if (e.target === e.currentTarget) done(false); }}>
+      <div className="dlg-in">
         <h3 id="cu-confirm-title">{state.title}</h3>
-        {state.body && <div className="cu-modal-body">{state.body}</div>}
-        <div className="cu-modal-actions">
-          <button className="btn" onClick={() => done(false)}>Cancel</button>
-          <button ref={ref} className={`btn ${state.danger ? 'danger' : 'primary'}`} onClick={() => done(true)}>{state.confirmLabel || 'Confirm'}</button>
+        {state.body && <div className="ask-body">{state.body}</div>}
+        <div className="row end wrap">
+          <button ref={no} className="btn" onClick={() => done(false)}>Cancel</button>
+          <button ref={yes} className={`btn ${state.danger ? 'danger' : 'primary'}`} onClick={() => done(true)}>{state.confirmLabel || 'Confirm'}</button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
 // ------------------------------------------------------------------------------------------------ project hook
+/** Keep the old objects wherever nothing changed. Forms reset when their data changes, so news about one scene must not look like news about all. */
+function share<T>(old: unknown, now: T): T {
+  if (Object.is(old, now) || !now || typeof now !== 'object' || !old || typeof old !== 'object' || Array.isArray(old) !== Array.isArray(now)) return now;
+  const was = old as Record<string, unknown>; const is = now as Record<string, unknown>;
+  const out = (Array.isArray(now) ? [] : {}) as Record<string, unknown>;
+  const keys = Object.keys(is);
+  let same = Object.keys(was).length === keys.length;
+  for (const k of keys) { out[k] = share(was[k], is[k]); if (!(k in was) || out[k] !== was[k]) same = false; }
+  return (same ? old : out) as T;
+}
+
 export function useProject(id: string) {
   const { bus } = useStudio();
   const [project, setProject] = useState<Project | null>(null);
@@ -170,7 +186,7 @@ export function useProject(id: string) {
   const alive = useRef(true);
 
   const reload = useCallback(async () => {
-    try { const p = await api.get<Project>(`/api/projects/${id}`); if (alive.current) { setProject(p); setError(''); } }
+    try { const p = await api.get<Project>(`/api/projects/${id}`); if (alive.current) { setProject((old) => share(old, p)); setError(''); } }
     catch (e) { if (alive.current) setError(e instanceof Error ? e.message : String(e)); }
   }, [id]);
   const soon = useCallback(() => { clearTimeout(timer.current); timer.current = setTimeout(() => void reload(), 250); }, [reload]);
@@ -199,18 +215,26 @@ export function useAction() {
 
 /** Why an action cannot run right now, or null. */
 export function useGates() {
-  const { system, usage } = useStudio();
+  const { system } = useStudio();
   const c = system?.capabilities;
-  const need = (ok: boolean | undefined, what: string) => (ok ? null : `${what} Open Models to install it.`);
+  const ai = (ok: boolean | undefined, what: string) => {
+    if (!c) return 'The engine is not ready.';
+    if (!c.runtime.ok) return c.runtime.checked ? `The AI runtime is not ready (${c.runtime.detail}). Run npm run studio:setup.` : 'The AI runtime is still starting. Try again in a few seconds.';
+    return ok ? null : `${what} Install them on the Models page.`;
+  };
   return {
-    runtime: c && !c.runtime.ok ? `The Python AI runtime is not ready (${c.runtime.detail}). Run npm run studio:setup.` : null,
-    image: c ? (!c.runtime.ok ? `The Python AI runtime is not ready.` : need(c.image.available, 'The image models are not installed.')) : 'Engine not ready.',
-    identity: c ? (!c.runtime.ok ? 'The Python AI runtime is not ready.' : need(c.image.identity, 'The face-identity models are not installed.')) : 'Engine not ready.',
-    motion: c ? (!c.runtime.ok ? 'The Python AI runtime is not ready.' : need(c.motion.available, 'The depth model is not installed.')) : 'Engine not ready.',
-    tts: c ? (!c.runtime.ok ? 'The Python AI runtime is not ready.' : need(c.tts.available, 'The Kokoro voice model is not installed.')) : 'Engine not ready.',
-    render: c ? need(c.render.available, 'FFmpeg is not available.') : 'Engine not ready.',
-    qc: c ? (!c.runtime.ok ? 'The Python AI runtime is not ready.' : need(c.qc.available, 'The face models are not installed.')) : 'Engine not ready.',
-    busyJobs: usage?.scheduler.running.length ?? 0,
+    runtime: ai(true, ''),
+    textVideo: c && c.runtime.ok && !c.video.available ? c.video.reason : ai(c?.video.available, 'The video models are not installed.'),
+    pictureVideo: c && c.runtime.ok && !c.video.available ? c.video.reason : ai(c?.video.fromPicture, 'The models that turn a picture into video are not installed.'),
+    image: ai(c?.image.available, 'The picture models are not installed.'),
+    identity: ai(c?.image.identity, 'The face models are not installed.'),
+    motion: ai(c?.motion.available, 'The depth model is not installed.'),
+    tts: ai(c?.tts.available, 'The voice model is not installed.'),
+    lips: c && c.runtime.ok && !c.lipSync.available ? `${c.lipSync.reason} Install them on the Models page.` : ai(c?.lipSync.available, 'The lip-sync models are not installed.'),
+    writer: c?.planner.llm ? null : 'The writing model is not installed. Install "Qwen3 4B" and "llama.cpp" on the Models page.',
+    render: c?.render.available ? null : 'FFmpeg is not available.',
+    captions: c?.captions.available ? null : 'The caption font is not installed (Models page).',
+    qc: ai(c?.qc.available, 'The face models are not installed.'),
   };
 }
 export const firstReason = (...r: (string | null | false | undefined)[]) => r.find((x): x is string => !!x) || null;

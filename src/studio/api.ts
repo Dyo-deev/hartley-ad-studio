@@ -27,4 +27,24 @@ export const api = {
   upload: <T = unknown,>(path: string, file: Blob) => request<T>('POST', path, file, file.type),
 };
 
+/** Upload a file to the media library and report how much has been sent (0 to 1). */
+export function uploadAsset<T>(kind: string, file: File, onSent?: (share: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `/api/assets?kind=${kind}&name=${encodeURIComponent(file.name.slice(0, 120))}`);
+    x.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onSent?.(e.loaded / e.total); };
+    x.onerror = () => reject(new ApiError('The upload was interrupted. Try again.', 0));
+    x.onload = () => {
+      let body: { error?: string } = {};
+      try { body = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300) resolve(body as T);
+      else reject(new ApiError(body.error || `Upload failed (${x.status}).`, x.status));
+    };
+    x.send(file);
+  });
+}
+
 export const mediaUrl = (projectId: string, path: string | null | undefined) => (path ? `/media/${projectId}/${path}` : '');
+export const assetUrl = (id: string, file: string | null | undefined) => (file ? `/assets-media/${id}/${file}` : '');
+export const downloadUrl = (url: string, name: string) => `${url}?download=${encodeURIComponent(name.replace(/[^\w. -]/g, '').trim() || 'file')}`;
