@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { GRADES, blankPlan, fittingVoice, makeBrief, newScene, pickVoice, planFromTemplate, planWithLlm, rewriteScene, suggestPrompt } from '../director.mjs';
-import { describe, looks, mouthOf, person } from '../people.mjs';
+import { MOST_CHARACTERS, describe, looks, mouthOf, person } from '../people.mjs';
 import { CAMERA_MOVES, KOKORO_VOICES, MUSIC_STYLES, SFX_NAMES, SHOTS } from '../modes.mjs';
 import { VIDEO_KINDS } from '../video-specs.mjs';
 import { NEED } from '../needs.mjs';
@@ -196,7 +196,7 @@ export const planStage = {
   addLibraryCharacter(pid, libId) {
     const p = this.store.get(pid);
     if (!p.plan) throw fail('Write the script first.');
-    if (p.plan.characters.length >= 3) throw fail('A video can have at most 3 characters.', 400);
+    if (p.plan.characters.length >= MOST_CHARACTERS) throw fail(`A video can have at most ${MOST_CHARACTERS} characters.`, 400);
     const { profile, reference } = this.store.libraryImport(pid, libId);
     this._update(pid, (x) => { x.plan.characters.push({ id: this._nextCharacterId(x.plan), ...person(profile), voice: profile.voice, seed: Date.now() % 100000, reference: { ...reference, versions: 1 } }); }, { event: 'character-imported', detail: profile.name });
     return this.store.get(pid);
@@ -205,7 +205,7 @@ export const planStage = {
   addCharacter(pid, input) {
     const p = this.store.get(pid);
     if (!p.plan) throw fail('Write the script first.');
-    if (p.plan.characters.length >= 3) throw fail('A video can have at most 3 characters.', 400);
+    if (p.plan.characters.length >= MOST_CHARACTERS) throw fail(`A video can have at most ${MOST_CHARACTERS} characters.`, 400);
     const c = person(input);
     const voice = KOKORO_VOICES.includes(input.voice) ? input.voice : pickVoice(p.brief.language, c.gender, p.plan.characters.length);
     this._update(pid, (x) => { x.plan.characters.push({ id: this._nextCharacterId(x.plan), ...c, name: c.name || 'New character', voice, seed: Date.now() % 100000, reference: null }); }, 'character-added');

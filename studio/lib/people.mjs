@@ -4,6 +4,8 @@
  */
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max);
 export const KINDS = ['person', 'animal'];
+/** In one video. A single picture holds two of them. */
+export const MOST_CHARACTERS = 6;
 
 const DECADES = { twenties: 2, thirties: 3, forties: 4, fifties: 5, sixties: 6, seventies: 7, eighties: 8, nineties: 9 };
 const PART = { early: 2, mid: 5, late: 8 };
@@ -70,10 +72,16 @@ export function mouthOf(ids, dialogue) {
   return ids.length !== 2 || !speakers.length ? 'largest' : speakers.length === 2 ? 'both' : sideOf(ids, speakers[0]);
 }
 
+const OVER = /\b(aprons?|overalls|dungarees|waistcoat|gilet|braces|suspenders|high-vis vest)\b/i;
+const SHIRT = /\b(t?-?shirt|tee|blouse|dress|sweater|jumper|pullover|cardigan|hoodie|sweatshirt|jacket|coat|top|uniform|robe|kimono|tunic|turtleneck|polo|suit|gown|sari|whites|fleece|knit)\b/i;
+/** An apron and nothing else is drawn on bare skin. */
+const dressed = (c) => (OVER.test(c.wardrobe) && !SHIRT.test(`${c.appearance} ${c.wardrobe}`) ? `${c.wardrobe}, over a plain long-sleeved shirt` : c.wardrobe);
+
 /** Hair, face and clothes, without repeating the age. */
 export function looks(c) {
   const bare = c.appearance.replace(/^\s*(?:(?:in (?:his|her|their) )?(?:early|mid|late)?[\s-]*)?\d{1,3}(?:\s*['’]?s\b|[\s-]*(?:years?|yrs?)(?:[\s-]*old)?)?\s*(?:,|$)\s*/i, '');
-  return [bare, c.wardrobe && `${c.kind === 'animal' ? 'with' : 'wearing'} ${c.wardrobe.replace(/^(?:wearing|with)\s+/i, '')}`].filter(Boolean).join(', ');
+  const looksOnly = c.wardrobe ? bare.split(/,\s*/).filter((t) => !/^(?:(?:he|she|they)\s+)?(?:wears?|wearing|dressed)\b/i.test(t)).join(', ') : bare; // the clothes are said once, not twice
+  return [looksOnly, c.wardrobe && `${c.kind === 'animal' ? 'with' : 'wearing'} ${(c.kind === 'animal' ? c.wardrobe : dressed(c)).replace(/^(?:wearing|with)\s+/i, '')}`].filter(Boolean).join(', ');
 }
 
 /** The same text without names: "Elias waves to Mia" becomes "the old man waves to the girl". */

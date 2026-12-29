@@ -6,7 +6,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { FFMPEG } from '../config.mjs';
 import { videoPrompt } from '../director.mjs';
-import { VIDEO_FPS, VIDEO_KINDS, VIDEO_QUALITIES, estimateSeconds, planClip } from '../video-specs.mjs';
+import { SLOWEST, VIDEO_FPS, VIDEO_KINDS, VIDEO_QUALITIES, estimateSeconds, planClip } from '../video-specs.mjs';
 import { MODEL_SETS, NEED } from '../needs.mjs';
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { status });
@@ -23,7 +23,7 @@ export const clipStage = {
   /** What generating a clip for this scene would involve. */
   clipPlan(project, scene) {
     const seconds = this.sceneLength(scene);
-    const clip = planClip({ seconds, slowest: project.brief.pace === 'natural' ? 0.85 : 0.65 });
+    const clip = planClip({ seconds, slowest: SLOWEST[project.brief.pace] || SLOWEST.economy });
     const quality = VIDEO_QUALITIES[project.brief.videoQuality] ? project.brief.videoQuality : 'standard';
     return { ...clip, seconds, quality, estimate: estimateSeconds({ quality, frames: clip.frames, parts: clip.parts, fromPicture: scene.visualKind === 'photo-video', upscale: project.brief.upscale, seconds, factor: this.videoFactor }) };
   },
@@ -111,7 +111,7 @@ export const clipStage = {
         const seconds = this.sceneLength(s);
         const rel = `assets/scenes/${sid}/clip-${Date.now().toString(36)}.mp4`;
         const res = await this._py(ctx, 'enhance.finish', { path: this.store.assetPath(pid, source), out: this.store.assetPath(pid, rel), width: 1080, height: 1920, fps: 30, seconds, start: own ? s.upload.start || 0 : 0,
-          slowest: own && !s.upload.generated ? 1 : brief.pace === 'natural' ? 0.85 : 0.65, smooth, upscale });
+          slowest: own && !s.upload.generated ? 1 : SLOWEST[brief.pace] || SLOWEST.economy, smooth, upscale });
         this._update(pid, (x) => {
           const t = x.plan.scenes.find((k) => k.id === sid);
           if (!t) return;
