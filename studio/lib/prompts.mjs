@@ -39,11 +39,15 @@ export function videoPrompt(plan, scene, brief, { lips = true } = {}) {
   const people = cast.map((c, i) => [describe(c), cast.length === 2 && `on the ${i ? 'right' : 'left'}`, looks(c)].filter(Boolean).join(', '));
   const plain = (t) => withoutNames(t, [...cast, ...plan.characters.filter((c) => !cast.includes(c))]);
   const weather = loc.weather === 'indoors' || loc.weather === 'clear' ? '' : loc.weather;
-  const moves = (scene.lipSync && lips && facing(cast)) || plain(scene.action);
+  const face = scene.lipSync && lips ? facing(cast) : '';
+  // A camera that moves closes in on one face: in a test clip a slow push-in pushed the second speaker half out of the
+  // picture before his line. While somebody speaks towards the camera, the camera stays still.
+  const still = face ? CAMERA_PHRASES.static : camera;
+  const moves = face || plain(scene.action);
   const parts = scene.visualKind === 'photo-video'
     ? [moves || 'Natural, lifelike movement', plain(scene.visual)]
     : [`${scene.shot}: ${plain(scene.visual) || loc.description}`, ...people, moves, loc.description, [loc.timeOfDay, weather].filter(Boolean).join(', '), scene.lighting || loc.lighting];
-  return [...parts.map(sentence).filter(Boolean), camera, brief?.style ? sentence(brief.style) : '', style].filter(Boolean).join(' ').slice(0, 1500);
+  return [...parts.map(sentence).filter(Boolean), still, brief?.style ? sentence(brief.style) : '', style].filter(Boolean).join(' ').slice(0, 1500);
 }
 
 /** Sound effects are only kept when the scene's own words justify them; ambient beds are inferred from the place. */
