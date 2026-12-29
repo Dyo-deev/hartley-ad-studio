@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Scheduler } from '../lib/scheduler.mjs';
 import { buildAss, chunkWords } from '../lib/captions.mjs';
 import { buildTimeline, relayout, sanitizeTimeline } from '../lib/timeline.mjs';
 import { buildGraph, PRESETS } from '../lib/render.mjs';
-import { makeBrief, normalizePlan, planFromTemplate, scenePrompt } from '../lib/director.mjs';
+import { faceForward, makeBrief, normalizePlan, planFromTemplate, scenePrompt, scenesFor, scriptScenes, shareOut, wholeSentences } from '../lib/director.mjs';
 import { MODES, getMode, describeVoice, sceneCountFor, KOKORO_VOICES } from '../lib/modes.mjs';
 import { CATALOGUED, IMPLEMENTED, territoryBlock, byId } from '../lib/registry.mjs';
 import { Store } from '../lib/store.mjs';
@@ -162,6 +162,39 @@ test('director: plans are normalised (enums, word limits, ids, no repeated or st
   }
 });
 
+test('director: no sentence is cut in half', () => {
+  assert.equal(wholeSentences('The dough does not need to be rushed. It just needs to rest for a while.', 11), 'The dough does not need to be rushed.');
+  assert.equal(wholeSentences('Short. And sweet.', 11), 'Short. And sweet.');
+  assert.equal(wholeSentences('When the last boat had left the harbour, nobody was there to see how the old man lit his lamp again', 10), 'When the last boat had left the harbour.');
+  assert.equal(wholeSentences('朝の港は静かです。', 5), '朝の港は静かです。');
+});
+
+test('director: the author\'s own words are spoken exactly as written, whoever plans the scenes', () => {
+  const script = 'Every morning at four, the oven wakes up. Rosa is already there. She folds the dough three times, never four! Why? Nobody knows. But the bread has been perfect since 1962.';
+  for (const n of [1, 2, 3, 4, 6, 9]) { const parts = shareOut(script, n); assert.equal(parts.join(' '), script); assert.ok(parts.length <= n && parts.every(Boolean)); }
+  const brief = makeBrief({ idea: 'A baker', script, durationSec: 60 });
+  assert.ok(brief.durationSec < 20, 'the words decide the length');
+  const n = scenesFor(brief, getMode(brief.mode));
+  const plans = [planFromTemplate(brief), normalizePlan({ title: 'x', logline: 'x', characters: [], locations: [], music: 'calm', scenes: Array.from({ length: n }, () => ({ narration: 'Something the model made up.', visual: 'x', action: 'x', location: '', characters: [], shot: 'wide shot', camera: 'push_in', lighting: '', sfx: [] })) }, brief, 'llm')];
+  for (const plan of plans) assert.equal(plan.scenes.map((s) => s.narration).join(' '), script);
+});
+
+test('director: a script with speakers becomes scenes in which everybody says their own lines', () => {
+  const script = 'The oven wakes up at four.\nRosa: Is it ready?\nOmar: Almost. Listen!\nOmar: Now.\nNobody speaks for a while. The street is still dark.\nRemember: never open it early.';
+  const brief = makeBrief({ idea: 'A bakery', script, conversation: true, characters: [{ name: 'Rosa', gender: 'female', age: 61, appearance: 'white hair' }] });
+  const mode = getMode(brief.mode); const own = scriptScenes({ ...brief, script: script.replace('\nRemember: never open it early.', '') }, mode);
+  assert.deepEqual(own.map((s) => [s.narration, ...s.lines.map((l) => `${l.speaker}|${l.line}`)]), [['The oven wakes up at four.'], ['', 'Rosa|Is it ready?', 'Omar|Almost. Listen!'], ['', 'Omar|Now.'], ['Nobody speaks for a while. The street is still dark.']]);
+  assert.deepEqual(scriptScenes(makeBrief({ idea: 'A bakery', script: 'Remember: never open it early.' }), mode).map((s) => [s.narration, s.lines.length]), [['Remember: never open it early.', 0]], 'without speaking people a colon is only a colon');
+  const b = makeBrief({ idea: 'A bakery', script: script.replace('\nRemember: never open it early.', ''), conversation: true, characters: brief.characters });
+  const made = { title: 'x', logline: 'x', locations: [], music: 'calm', characters: [{ name: 'Omar', role: 'apprentice', kind: 'person', gender: 'male', age: 25, appearance: 'short black hair', wardrobe: 'shirt' }], scenes: [{ narration: 'Wrong words.', visual: 'An oven glows', action: 'x', location: '', characters: [], shot: 'wide shot', camera: 'push_in', lighting: '', sfx: [] }, { lines: [{ speaker: 'Omar', line: 'Hm.' }, { speaker: 'Omar', line: 'Hm.' }], visual: 'Both behind the counter', action: 'x', location: '', characters: ['Omar'], shot: 'wide shot', camera: 'push_in', lighting: '', sfx: [] }] };
+  for (const plan of [normalizePlan(made, b, 'llm'), planFromTemplate(b)]) {
+    const name = (id) => plan.characters.find((c) => c.id === id).name;
+    assert.deepEqual(plan.scenes.map((s) => [s.narration, ...s.dialogue.map((d) => `${name(d.characterId)}|${d.line}`)]), own.map((s) => [s.narration, ...s.lines.map((l) => `${l.speaker}|${l.line}`)]), plan.planner);
+    assert.deepEqual(plan.scenes[1].characterIds.map(name), ['Rosa', 'Omar']); assert.equal(plan.scenes[1].lipFace, 'both');
+    assert.deepEqual(plan.scenes[2].characterIds.map(name), ['Omar']); assert.ok(plan.scenes[2].lipSync && !plan.scenes[3].lipSync);
+  }
+});
+
 test('director: sound effects must be justified by the scene text; music follows the mode', async () => {
   const { inferSfx } = await import('../lib/director.mjs');
   const mode = getMode('emotional');
@@ -189,8 +222,9 @@ test('director: continuity locks reach every prompt; low identity weight when no
   assert.equal(sceneCountFor(20, getMode('mystery')), 4);
 });
 
-test('store: assets cannot escape the project folder; project ids are validated', () => {
+test('store: assets cannot escape the project folder; project ids are validated', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'studio-store-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = new Store(dir);
   const p = store.create(makeBrief({ idea: 'hello world', mode: 'comedy' }));
   assert.ok(store.assetPath(p.id, 'assets/a.png').startsWith(store.root(p.id)));
@@ -204,4 +238,16 @@ test('store: assets cannot escape the project folder; project ids are validated'
   assert.equal(again.list().length, 1);
   store.remove(p.id);
   assert.equal(store.list().length, 0);
+});
+
+test('a person who speaks is always seen from the front, other scenes are left alone', () => {
+  assert.equal(faceForward('Elias sits on a bench, back to the camera, hands folded'), 'Elias sits on a bench, facing the camera, hands folded');
+  assert.equal(faceForward('Mia, seen from behind, looks at the sea'), 'Mia, seen from the front, looks at the sea');
+  assert.equal(faceForward('She stands with her back turned to us'), 'She stands, facing the camera');
+  assert.equal(faceForward('He carries the box back to the car'), 'He carries the box back to the car');
+  const brief = makeBrief({ idea: 'An old fisherman talks about the sea', dialogue: true, durationSec: 12, visuals: 'ai-video' });
+  const scene = (more) => ({ beat: 'x', visual: 'Elias stands on the pier, his back to the camera', action: 'He waves', location: 'Pier', characters: ['Elias'], shot: 'wide shot', camera: 'push_in', lighting: 'fog', sfx: [], ...more });
+  const plan = normalizePlan({ title: 'Sea', logline: 'x', characters: [{ name: 'Elias', role: 'fisherman', gender: 'male', appearance: '70 years old', wardrobe: 'blue coat' }],
+    locations: [{ name: 'Pier', description: 'harbour', lighting: 'fog', timeOfDay: 'dawn', weather: 'fog' }], music: 'calm', scenes: [scene({ line: 'I go out every day.' }), scene({ narration: 'The sea listens.' })] }, brief, 'llm');
+  assert.deepEqual(plan.scenes.map((s) => [s.lipSync, s.shot, s.visual]), [[true, 'medium shot', 'Elias stands on the pier, facing the camera'], [false, 'wide shot', 'Elias stands on the pier, his back to the camera']]);
 });
