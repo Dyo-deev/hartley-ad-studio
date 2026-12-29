@@ -68,21 +68,23 @@ const project = (n = 3) => {
 test('video prompts: names become people, and a talking person is asked to face the camera', () => {
   const p = project();
   const s = p.plan.scenes[0];
-  Object.assign(s, { visual: 'Rosa kneads the dough', action: 'Rosa folds the dough over', characterIds: ['c1'], lipSync: false });
+  Object.assign(s, { visual: 'Rosa kneads the dough', action: 'Rosa folds the dough over', characterIds: ['c1'], lipSync: false, camera: 'push_in' });
   const quiet = videoPrompt(p.plan, s, p.brief);
   assert.ok(!quiet.includes('Rosa') && /the ((young|middle-aged|old) )?woman kneads the dough/i.test(quiet) && quiet.includes('white apron'), quiet);
-  assert.ok(/folds the dough over/.test(quiet) && !/into the camera/.test(quiet));
+  assert.ok(/folds the dough over/.test(quiet) && !/into the camera/.test(quiet) && quiet.includes(CAMERA_PHRASES.push_in));
   s.lipSync = true;
   const talks = videoPrompt(p.plan, s, p.brief);
   assert.match(talks, /woman looks straight into the camera from beginning to end\. The face stays frontal/);
   assert.ok(!/folds the dough over/.test(talks) && /kneads the dough/.test(talks), 'what she does would turn her face away; what is in the picture stays');
   assert.ok(!/\b(talks?|speaks?|says?|lips)\b/.test(talks), `the mouth is left to the lip-sync: ${talks}`);
+  assert.ok(talks.includes(CAMERA_PHRASES.static) && !talks.includes(CAMERA_PHRASES.push_in), 'a camera that moves pushes a speaker out of the picture; while somebody speaks it stays still');
   const noLips = videoPrompt(p.plan, s, p.brief, { lips: false });
   assert.ok(/folds the dough over/.test(noLips) && !/into the camera/.test(noLips), 'without lip-sync on this computer she is shown at work, with her voice over it');
   p.plan.characters.push({ ...p.plan.characters[0], id: 'c2', name: 'Leo', gender: 'male', age: 16, appearance: 'short dark curls', wardrobe: 'a denim jacket' });
   const pair = videoPrompt(p.plan, { ...s, visual: 'Rosa and Leo stand behind the counter', characterIds: ['c1', 'c2'], visualKind: 'photo-video' }, p.brief);
   assert.match(pair, /^A middle-aged woman and a teenage boy look straight into the camera from beginning to end\. Both faces stay frontal/, pair);
   assert.ok(/stand behind the counter/.test(pair) && !/shallow depth of field/.test(pair) && !/Rosa|Leo/.test(pair), pair);
+  assert.ok(pair.includes(CAMERA_PHRASES.static) && !pair.includes(CAMERA_PHRASES.push_in), pair);
   s.videoPrompt = 'My own words';
   assert.match(videoPrompt(p.plan, s, p.brief), /^My own words\./);
 });
@@ -95,8 +97,9 @@ test('speaking characters: every other scene is a talking scene with a visible m
   const plan = await planWithLlm(brief, llm);
   assert.deepEqual(plan.scenes.map((s) => s.lipSync), plan.scenes.map((_, i) => i % 2 === 0));
   assert.ok(asked.schema[0].properties.line && !asked.schema[0].properties.narration && asked.schema[1].properties.narration);
-  for (const s of plan.scenes.filter((x) => x.lipSync)) assert.deepEqual([s.shot, s.narration, s.dialogue], ['medium shot', '', [{ characterId: 'c1', line: 'I still go out, for the silence.' }]]);
+  for (const s of plan.scenes.filter((x) => x.lipSync)) assert.deepEqual([s.shot, s.narration, s.dialogue, s.camera], ['medium shot', '', [{ characterId: 'c1', line: 'I still go out, for the silence.' }], 'static']);
   assert.equal(plan.scenes[1].shot, 'wide shot');
+  assert.notEqual(plan.scenes[1].camera, 'static');
   assert.equal(brief.voiceAuto, true);
   assert.equal(fittingVoice(brief, plan), plan.characters[0].voice);
   assert.match(plan.characters[0].voice, /^bm_/);
