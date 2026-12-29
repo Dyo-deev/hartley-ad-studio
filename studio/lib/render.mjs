@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { MODELS_DIR } from './config.mjs';
 import { buildAss } from './captions.mjs';
 import { runFfmpeg, probe } from './ffmpeg.mjs';
-import { relayout } from './timeline.mjs';
+import { captionLines, relayout } from './timeline.mjs';
 
 export const GRADE_FILTERS = {
   natural: 'eq=contrast=1.03:saturation=1.05',
@@ -18,9 +18,10 @@ export const GRADE_FILTERS = {
 };
 
 export const PRESETS = {
-  tiktok: { label: 'TikTok 1080x1920 30 fps', width: 1080, height: 1920, fps: 30, crf: 18, preset: 'veryfast', audioBitrate: '192k' },
-  draft: { label: 'Draft 540x960 30 fps (fast)', width: 540, height: 960, fps: 30, crf: 24, preset: 'ultrafast', audioBitrate: '128k' },
-  high: { label: 'High quality 1080x1920 30 fps', width: 1080, height: 1920, fps: 30, crf: 15, preset: 'medium', audioBitrate: '256k' },
+  tiktok: { label: 'TikTok, Reels and Shorts: 1080x1920, 30 fps', width: 1080, height: 1920, fps: 30, crf: 18, preset: 'veryfast', audioBitrate: '192k' },
+  high: { label: 'Best quality: 1080x1920, 30 fps, larger file', width: 1080, height: 1920, fps: 30, crf: 14, preset: 'medium', audioBitrate: '320k' },
+  film: { label: 'Film look: 1080x1920, 24 fps', width: 1080, height: 1920, fps: 24, crf: 17, preset: 'veryfast', audioBitrate: '192k' },
+  draft: { label: 'Quick draft: 540x960, 30 fps', width: 540, height: 960, fps: 30, crf: 24, preset: 'ultrafast', audioBitrate: '128k' },
 };
 
 const f3 = (n) => Number(n).toFixed(3);
@@ -87,7 +88,7 @@ export function buildGraph(tl, project, { preset, assetPath, assFile, fontsDir }
   // ---- audio
   const bus = { voice: [], sfx: [], music: [] };
   const clipAudio = (c, kind, vol) => {
-    const idx = add(assetPath(c.src));
+    const idx = add(assetPath(c.src), kind === 'music' && c.length && c.length < total - 0.5 ? { repeat: true } : {});
     const label = `${kind}${bus[kind].length}`;
     const start = Math.max(0, c.start || 0);
     const dur = c.duration && c.duration > 0 ? c.duration : total;
@@ -139,16 +140,16 @@ export async function renderTimeline(project, { store, presetName = 'tiktok', ou
   mkdirSync(tmpDir, { recursive: true });
   let assFile = null;
   const fontsDir = join(MODELS_DIR, 'font-poppins');
-  if (tl.settings.captions) {
-    const lines = tl.tracks.captions.filter((c) => c.enabled !== false).map((c) => ({ words: c.words.map((w) => ({ w: w.w, start: c.start + w.start, end: c.start + w.end })) }));
-    if (lines.length && existsSync(join(fontsDir, 'Poppins-ExtraBold.ttf'))) {
-      assFile = join(tmpDir, 'captions.ass');
-      writeFileSync(assFile, buildAss(lines, { style: tl.settings.captionStyle, width: preset.width, height: preset.height, fontSize: Math.round(78 * preset.width / 1080), accent: tl.settings.captionAccent }));
-    } else if (lines.length) throw new Error('Captions are on but the caption font is not installed (Models > Poppins).');
+  const lines = tl.settings.captions ? captionLines(tl) : [];
+  const texts = (tl.tracks.text || []).map((t) => ({ ...t, duration: Math.min(t.duration, Math.max(0.2, tl.duration - t.start)) }));
+  if (lines.length || texts.length) {
+    if (!existsSync(join(fontsDir, 'Poppins-ExtraBold.ttf'))) throw new Error('Captions and text need the caption font. Install Poppins on the Models page.');
+    assFile = join(tmpDir, 'captions.ass');
+    writeFileSync(assFile, buildAss(lines, { style: tl.settings.captionStyle, width: preset.width, height: preset.height, fontSize: Math.round(78 * preset.width / 1080), accent: tl.settings.captionAccent, position: tl.settings.captionPosition, texts }));
   }
   const g = buildGraph(tl, project, { preset, assetPath, assFile, fontsDir });
   const args = [];
-  for (const i of g.inputs) { if (i.loop) args.push('-loop', '1', '-framerate', String(preset.fps)); args.push('-i', i.path); }
+  for (const i of g.inputs) { if (i.loop) args.push('-loop', '1', '-framerate', String(preset.fps)); if (i.repeat) args.push('-stream_loop', '-1'); args.push('-i', i.path); }
   writeFileSync(join(tmpDir, 'filtergraph.txt'), g.filters.join(';\n'));
   args.push('-/filter_complex', join(tmpDir, 'filtergraph.txt'), '-map', `[${g.vout}]`);
   if (g.aout) args.push('-map', `[${g.aout}]`);
