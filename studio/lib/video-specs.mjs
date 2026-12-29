@@ -67,16 +67,19 @@ export function guessFactor(cpu) {
   return Math.round((4 / Math.min(threads, 16)) ** 0.8 * (cpu?.avx512 ? 1 : cpu?.avx2 === false ? 6 : 2.2) * 100) / 100;
 }
 
+/** How far a clip may be slowed to fill its scene, for the two choices of pace. */
+export const SLOWEST = { economy: 0.65, natural: 0.85 };
+
 /**
  * Choose frames and parts so that a scene of `seconds` is filled. The clip may be slowed to `slowest` of its real speed
  * (in-between frames keep it smooth), because drawing fewer frames saves minutes per scene.
  */
-export function planClip({ seconds, slowest = 0.65, maxParts = MAX_PARTS }) {
+export function planClip({ seconds, slowest = SLOWEST.economy, maxParts = MAX_PARTS }) {
   const target = Math.max(1, Number(seconds) || 2);
   const need = target * slowest;
   for (let parts = 1; parts <= maxParts; parts++) {
     const frames = FRAME_STEPS.find((f) => (parts * (f - 1)) / VIDEO_FPS >= need - 1e-6);
-    if (frames && (parts > 1 || frames)) {
+    if (frames) {
       const drawn = (parts * (frames - 1)) / VIDEO_FPS;
       return { frames, parts, drawnSeconds: +drawn.toFixed(3), speed: +Math.min(1, drawn / target).toFixed(3), covers: true };
     }

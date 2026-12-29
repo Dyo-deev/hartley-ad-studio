@@ -14,6 +14,7 @@ READINGS = 2  # the text encoder reads 75 tokens at a time
 WHOLE = 0.3  # with two people: how much the description of the whole picture counts next to that of the person in each half
 APART = 2  # how many passes draw two people apart before they are put into one picture
 FAINT = 0.25  # how much of their strength learned faces have in these passes; with all of it, every picture becomes a close-up
+EVEN = 0.8  # how far both halves are brought to the same colour and light
 GUIDED = 2  # the first passes decide what is in the picture and where; only they are also steered away from what must not appear
 _loaded = {}
 
@@ -97,16 +98,20 @@ def _texts(reader, tok, parts, people, height, width):
     return texts, said
 
 
-def _apart(net, x, t, texts, faces, strengths):
+def _apart(net, x, t, texts, faces, strengths, keep):
     """Left to itself, the model draws one person in the middle. So at first each of two people is drawn alone, in a view of the
     picture that is moved sideways until their half is in the middle; the halves of both views are then put together."""
     everywhere, nothing = np.ones((1, 1, *x.shape[2:]), np.float32), np.zeros((1, 1, *x.shape[2:]), np.float32)
-    out, quarter = 0, x.shape[3] // 4
-    for i, half in enumerate(_halves(x.shape[3])):
+    quarter, halves, views = x.shape[3] // 4, _halves(x.shape[3]), []
+    for i in (0, 1):
         move = -quarter if i else quarter
         seen = net(np.roll(x, move, 3), t, texts[[i + 1, 0, 0]], np.concatenate([everywhere, nothing, nothing]), faces[[i, i]], np.concatenate([everywhere * strengths[i], nothing]))
-        out = out + np.roll(seen, -move, 3) * half
-    return out.astype(np.float32)
+        views.append((x - (1 - keep) ** 0.5 * np.roll(seen, -move, 3)) / keep ** 0.5)  # what the finished picture would look like
+    # the same colour and light on both sides, or it looks like two pictures next to each other
+    tones = [(v * h).mean((2, 3), keepdims=True) / h.mean() for v, h in zip(views, halves)]
+    same = sum(tones) / 2
+    clean = sum((v + EVEN * (same - tone)) * h for v, h, tone in zip(views, halves, tones))
+    return ((x - keep ** 0.5 * clean) / (1 - keep) ** 0.5).astype(np.float32)
 
 
 def generate(p, progress):
@@ -139,7 +144,7 @@ def generate(p, progress):
     for i, t in enumerate(steps.at):
         check_cancel()
         progress(10 + 75 * i / n, f"Drawing, pass {i + 1} of {n}")
-        noise = _apart(net, x, int(t), yes, faces, FAINT * where.max((1, 2, 3))) if together and i < APART else net(x, int(t), yes, said, faces, where)
+        noise = _apart(net, x, int(t), yes, faces, FAINT * where.max((1, 2, 3)), steps.keep[t]) if together and i < APART else net(x, int(t), yes, said, faces, where)
         if guidance > 1 and i < GUIDED:
             other = net(x, int(t), no, all_over, blank, where)
             noise = other + guidance * (noise - other)

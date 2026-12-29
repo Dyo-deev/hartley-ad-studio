@@ -3,7 +3,7 @@
  * restart. A scene that fails is reported and skipped; the other scenes are still made.
  */
 import { MODEL_SETS } from '../needs.mjs';
-import { estimateSeconds } from '../video-specs.mjs';
+import { SLOWEST, estimateSeconds, planClip } from '../video-specs.mjs';
 
 const fail = (message, status = 409) => Object.assign(new Error(message), { status });
 export const STAGES = ['plan', 'voices', 'characters', 'images', 'clips', 'sound', 'render', 'check'];
@@ -37,10 +37,18 @@ export const produceStage = {
     return out;
   },
 
-  /** An estimate for a video that has no script yet. */
-  estimateNew({ scenes, aiScenes, pictures = 0, videoQuality = 'standard', sceneSec = 3.3, upscale = false, dialogue = false }) {
-    const talking = dialogue && this.lipsReady() ? Math.ceil(scenes * 0.6) * (25 + sceneSec * 0.8 * 30 * this.capabilities().lipSync.secondsPerFrame) : 0;
-    return Math.round(talking + aiScenes * estimateSeconds({ quality: videoQuality, frames: 65, parts: 1, seconds: sceneSec + 0.4, upscale, factor: this.videoFactor }) + pictures * this.pictureSeconds() + (scenes - aiScenes) * 25 + scenes * 17 + 180);
+  /** An estimate for a video that has no script yet. `scenes`: what `outline` says about them. */
+  estimateNew({ scenes, characters = 0, videoQuality = 'standard', pace = 'economy', upscale = false }) {
+    const faces = Math.max(characters, ...scenes.map((s) => s.talks)); const lips = this.lipsReady() && this.capabilities().lipSync.secondsPerFrame;
+    let total = 180 + faces * (this.pictureSeconds() + 30);
+    for (const s of scenes) {
+      const picture = s.visualKind !== 'ai-video';
+      total += 17 + (picture ? this.pictureSeconds() : 0) + (s.talks && lips ? 25 + s.seconds * 30 * lips : 0);
+      if (s.visualKind === 'camera-move') { total += 25; continue; }
+      const clip = planClip({ seconds: s.seconds, slowest: SLOWEST[pace] || SLOWEST.economy });
+      total += estimateSeconds({ quality: videoQuality, frames: clip.frames, parts: clip.parts, fromPicture: picture, seconds: s.seconds, upscale, factor: this.videoFactor });
+    }
+    return Math.round(total);
   },
 
   _productionModels(pid) {
