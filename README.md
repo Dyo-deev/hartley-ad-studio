@@ -1,107 +1,104 @@
 # Cloud Ultra Studio
 
-A zero-cost AI TikTok video studio. Type an idea; a local AI Director writes the script and storyboard, creates a
-consistent character, generates photorealistic scenes, adds camera motion, voice, music and sound effects, edits it on a
-multi-track timeline, renders a **1080 x 1920 H.264 MP4**, and inspects the result.
+An AI video studio for TikTok, Reels and Shorts that runs on your own computer. Write an idea or upload a picture; the
+studio writes the script, **generates real moving video**, adds voices, lip-sync, music, sound effects and captions, and
+exports a 1080 x 1920 MP4.
 
-**Everything runs on your own machine. No API keys, no accounts, no credits, no subscriptions, no paid GPU.**
-It was built on top of this repository: the original Hartley Ad Studio is untouched and still available at `#/ad-studio`.
-
-## What genuinely works (tested on a 4-core CPU, 8 GB RAM, no GPU)
-
-| Capability | How | Measured here |
-|---|---|---|
-| Script, characters, locations, storyboard | Qwen3-4B (Apache-2.0) through llama.cpp, JSON-schema constrained; 17 production modes | about 9 tokens/s; a 4-scene plan in about 2 minutes |
-| Photorealistic images | Realistic Vision V5.1 + LCM-LoRA | about 2 minutes per 512x896 image |
-| Same character in every scene | IP-Adapter Plus Face; reference from your photo or generated; reusable character library | face similarity 0.55-0.58 between scenes (SFace: 0.363+ is the same person) |
-| Camera motion | Depth Anything V2 depth-parallax: push, pull, pan, tilt, orbit, handheld | a 1080x1920 clip in seconds |
-| Voices | Kokoro 82M, 54 voices in 9 languages; Whisper times every word | faster than real time; 100% of the script recognised |
-| Music and sound effects | **Procedural synthesis**, not neural: 12 music styles, 18 effects | seconds per bed |
-| Editor | Multi-track timeline (video, voice, SFX, music, captions): trim, speed, slow-mo, transitions, colour grade, grain, caption styles, mix, ducking | real FFmpeg render |
-| Render | 1080x1920, 30 fps, H.264, AAC 48 kHz, -14 LUFS, faststart | verified with ffprobe |
-| **Whole pipeline** | idea to finished MP4, 4 scenes, 19 s, 1080x1920 | **16 minutes** on 4 CPU cores with no GPU; QC passed all 17 checks ([log](docs/acceptance)) |
-| Quality control | ffprobe, black/frozen frames, loudness and true peak, face and identity checks, speech-recognition read-back; failed scenes are regenerated once | a measured report per render |
-
-## What is NOT available here, and why
-
-- **Generative video (real subject motion).** Wan, CogVideoX, LTX-Video, HunyuanVideo and AnimateDiff need a CUDA GPU or far more than 8 GB of RAM. AnimateDiff was tried on this machine: it reached 6 GB while loading, the machine began thrashing and no frame appeared, so it was stopped. They are listed in *Models* as not integrated and are never offered as selectable. Scenes are real photographs with depth-based camera motion.
-- **HunyuanVideo is blocked in the UK, EU and South Korea**, because its licence excludes them. The studio checks your country.
-- **Lip-sync.** No engine runs on this hardware (MuseTalk needs a GPU; Wav2Lip's licence does not allow monetised content). All speech is voice-over and characters are never shown speaking.
-- **Neural music.** Music is synthesised; it is clean and loop-free but not studio-grade composition.
-- **Captions** use the Poppins font (Latin alphabet); word timing is verified only for English.
-
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/MODELS.md](docs/MODELS.md) (every model, licence and the reason for every exclusion),
-[docs/FREE-INFRASTRUCTURE.md](docs/FREE-INFRASTRUCTURE.md) (what free GPU services really offer, from their own documentation).
-
-## Quick start
-
-```bash
-npm install
-npm run studio:setup     # Python venv + CPU PyTorch + about 8.7 GB of models (checksum-verified, resumable)
-npm run studio           # engine on http://127.0.0.1:4100 (serves the built UI)
-npm run build            # builds the UI once (or use `npm run dev` on port 3000 for development)
-```
-
-Open the studio, write an idea, press **Produce full video**. Requirements: Python 3.10+ with venv, Node 22+, FFmpeg with libx264/libass
-(set `FFMPEG_PATH` if it is not on the PATH), about 10 GB of disk and 8 GB of RAM. An NVIDIA GPU is detected and shown, but GPU-only models are not shipped.
-
-Configuration (all optional): `STUDIO_HOME` (models and projects), `STUDIO_PORT`, `STUDIO_HOST`, `STUDIO_COUNTRY` (licence territory), `STUDIO_THREADS`, `FFMPEG_PATH`, `STUDIO_PYTHON`.
-The engine listens on 127.0.0.1 only and refuses cross-origin writes.
-
-## Commands
-
-```bash
-npm test                # engine tests (scheduler, timeline, captions, render graph, Director, licence blocking, storage)
-npm run typecheck       # strict TypeScript
-npm run studio:verify   # live check of every pinned model URL, size and licence record (HEAD requests only)
-npm run studio:e2e      # full acceptance run against a running engine: real models, real render, ffprobe verification
-```
-
-CI (`.github/workflows/ci.yml`) runs typecheck, tests, Python syntax, docs sync and the build on GitHub's free CPU runners.
-It cannot generate video: GitHub has no free GPU.
-
----
-
-## Hartley Ad Studio (original tool, still included at `#/ad-studio`)
-
-A mobile-first, private-by-design web app that turns real product photos and facts into a ready-to-post 9:16 TikTok Shop ad presented by your recurring AI character, Hartley.
-
-Everything runs in the browser. There are no API keys, logins, paid services or credits.
+**Free: no API keys, no accounts, no credits, no subscription, no paid GPU.** Every model is open, downloaded once and
+checked against a pinned checksum. Nothing you make leaves your computer.
 
 ## What it does
 
-1. **Product** — add 1–5 real product photos, product name, category, price, offer, 3–5 factual features and claims to avoid.
-2. **Presenter** — upload Hartley's reference image once. It is saved in IndexedDB on this device, and her locked description is inserted into every prompt: `adult British woman, mid-20s, long dark wavy hair, brown eyes, small gold hoops, brown ribbed top zipped up, warm and relaxed.`
-3. **Script** — smart templates build four 8-second scenes (18 spoken words maximum each) in Show & tell, 3 reasons, Unboxing or Offer style. Facts only. Claims to avoid are checked and block prompts and export until fixed.
-4. **Flow prompts** — one detailed Veo 3.1 prompt per scene with a copy button, vertical 9:16 handheld front-camera framing, the same lived-in British bedroom in every scene, natural delivery and a soft Northern English accent. Each prompt reminds you to attach Hartley's reference image and your real product photo.
-5. **Edit & export** — upload Flow clips, reorder, trim, link captions, mark real footage, change caption style, edit the call-to-action, add optional music and preview live. Beauty, Personal Care and Health scenes marked as showing product use or effects block the AI prompt and require real footage.
-6. **Final check** — preflight checks, compliance validation, four required checks before download and TikTok AI-generated content and commercial disclosure reminders. Export is a 1080 × 1920 H.264/AAC MP4 with an `AI-generated` label burned into every frame.
+| Part | How it works | Good to know |
+|---|---|---|
+| Text to video | FastWan 2.2 TI2V 5B, a video diffusion model, on the processor | Every frame is drawn by the model. No sample clips, no zooming photos |
+| Picture to video | The same model starts from your picture | The person or place in the picture is kept |
+| Script and scenes | Qwen3 4B writes story, scenes, movement and conversations; 17 kinds of video | Or paste your own words. "Rosa: Is it ready?" lets Rosa say that line |
+| Voices | Kokoro, 54 voices in 9 languages; several speakers in one video | Or upload your own recordings |
+| Lip-sync | MuseTalk 1.5 works out how the mouth has to move; the mouth in the clip is then bent to that shape, so skin and beard stay natural. Two people can talk to each other | Needs faces that look towards the camera |
+| Music and effects | 12 music styles and 18 effects, synthesised by the studio | Or upload your own music |
+| Editing | Timeline with trims, speed, transitions, colours, levels, captions and titles | One scene can be made again without touching the rest |
+| Export | 1080 x 1920, 30 fps, H.264, AAC, loudness for TikTok, Reels or Shorts; subtitles as SRT | |
+| Quality check | Measures the finished file: format, black or frozen frames, loudness, real movement, faces, lip-sync, speech | It cannot judge story or taste |
 
-## Tech
+Scenes can also be a still picture with a camera move (depth based). That is quick, and the studio always labels it
+**not AI video**.
 
-- Vite, React, TypeScript and plain CSS
-- Self-hosted variable fonts (Manrope and Fraunces)
-- IndexedDB for projects, media and the saved presenter reference
-- Single-thread `@ffmpeg/ffmpeg` + `@ffmpeg/core` (loaded same-origin from `public/ffmpeg`, copied on `postinstall`)
+## How long it takes
 
-## Run locally
+Measured on 4 processor threads (Xeon E-2386G, AVX-512), 16 GB of memory and no graphics card:
+
+<!-- times -->
+
+The studio measures your computer while it works and corrects its own estimates. Without AVX-512 the video model is about
+two times slower.
+
+## Honest limits
+
+- Clips are short (about 2 to 10 seconds per scene) and drawn at up to 480 x 832, then enlarged to 1080 x 1920.
+  They look good on a phone, but they are not the quality of the large paid services.
+- Hands, small text and crowds often go wrong. A fast turn of the head can distort a face for a moment.
+- From text alone, a person looks different in every scene. For the same person in several scenes, use a character: the
+  studio then starts each scene from that character's picture.
+- Lip-sync works on clear faces that look towards the camera. Side views and covered mouths look worse.
+- Music and effects are synthesised, not made by a neural model. Captions support Latin letters.
+- Video needs about 12 GB of memory in the computer. On smaller ones the studio says so and offers stills with camera moves.
+- There is no faster path for NVIDIA cards yet: the studio detects them, but no such code was tested, so none is offered.
+
+[docs/MODELS.md](docs/MODELS.md) lists every model with its licence, and every model that was left out with the reason.
+[docs/FREE-INFRASTRUCTURE.md](docs/FREE-INFRASTRUCTURE.md) records what free cloud services really offer.
+
+## Start
+
+You need Linux (or Windows with WSL2), Node 22 or newer, Python 3.10 or newer with `venv`, FFmpeg with libx264 and libass,
+about 25 GB of free disk space and 16 GB of memory.
 
 ```bash
+git clone -b cloud-ultra-studio https://github.com/Dyo-deev/hartley-ad-studio.git cloud-ultra-studio
+cd cloud-ultra-studio
 npm install
-npm run dev
+npm run studio:setup     # Python packages and all models; can be stopped and continued
+npm run build            # the interface
+npm run studio           # then open http://127.0.0.1:4100
 ```
 
-Open http://localhost:3000. The first launch offers a fully working sample ad with generated demo clips.
+`npm run studio:setup -- --list` shows every download with its size first, `--basic` leaves out the video and lip-sync
+models. You can also install or remove models later on the **Models** page.
+
+To use the studio from a phone in the same network, start it with `STUDIO_HOST=0.0.0.0 npm run studio` and open
+`http://<address of the computer>:4100`. There is no password, so do this only in a network you trust.
+
+| Setting | Meaning |
+|---|---|
+| `STUDIO_HOME` | Where models and projects are kept (default `~/.cache/cloud-ultra-studio`) |
+| `STUDIO_PORT`, `STUDIO_HOST` | Address of the studio (default `127.0.0.1:4100`) |
+| `STUDIO_THREADS` | Processor threads to use (default: all) |
+| `STUDIO_COUNTRY` | Two-letter country, because some licences exclude regions (default: from the time zone) |
+| `FFMPEG_PATH`, `STUDIO_PYTHON` | Other programs than the ones found by themselves |
+
+## Use a second computer
+
+A second computer with the same code and models can help: in **Settings**, switch on "Let other computers in my network help"
+and run the command shown there on the other computer (`npm run studio:helper -- --studio ... --key ...`). It takes over
+video, lip-sync, smoothing and sharpening jobs, so two scenes are made at the same time. If it is switched off, the studio
+simply goes on alone. Use this only in a network you trust.
+
+## Work on the code
 
 ```bash
-npm run build     # type-check and build to dist/
-npm run preview   # serve the production build
+npm run dev              # interface on port 3000 with live reload (start the studio next to it)
+npm test                 # engine, server, timeline, captions, licences; needs no models
+npm run typecheck
+npm run studio:verify    # checks that every pinned download still exists upstream
+npm run studio:e2e       # makes a real video with a running studio and checks the file
+npm run studio:ui-test   # uses the interface like a person, on a desktop and a phone screen
 ```
 
-## Deploy
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the parts and how to add another model.
+[docs/acceptance](docs/acceptance) holds the logs of real runs.
 
-Pushing to `main` runs `.github/workflows/deploy.yml`, which installs dependencies, builds `dist/` and deploys it to GitHub Pages. Vite uses `base: './'` so the build works at a project URL such as `https://<user>.github.io/hartley-ad-studio/`.
+## Your responsibility
 
-## Privacy and storage
-
-Projects, media and the presenter reference stay in this browser's IndexedDB. Nothing is uploaded. Export runs on-device with ffmpeg.wasm, so the 31 MB video engine loads once per export session.
+You decide what you publish. Do not make videos of real people without their consent, and use TikTok's AI-generated
+content label where its rules ask for it. The licences of the models allow commercial use unless
+[docs/MODELS.md](docs/MODELS.md) says otherwise.

@@ -1,14 +1,11 @@
-
 *.local
 *.tsbuildinfo
 .DS_Store
-.e2e
 .vite
 __pycache__/
 dist
 node_modules
-playwright-report
-public/ffmpeg/
 shots
 test-output
 test-results
+artifacts

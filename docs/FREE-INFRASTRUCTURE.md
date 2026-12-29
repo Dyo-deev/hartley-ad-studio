@@ -6,9 +6,12 @@ and no payment method as a hidden dependency. This page records what was **verif
 
 ## Decision
 
-**The studio runs locally on hardware you already have.** Everything it needs is open source and downloaded once from public
-URLs without an account. No free cloud service listed below offers an unattended, no-account GPU that this kind of pipeline can
-legitimately use, so none is wired in. GitHub is used for what it is good at: hosting the code and running tests and builds.
+**The studio runs on computers you already have.** Everything it needs is open source and downloaded once from public addresses
+without an account. None of the free cloud services below offers a graphics card that a program like this may use unattended and
+without an account, so none is wired in. GitHub is used for what it is good at: hosting the code and running tests and builds.
+
+If one computer is too slow, **other computers in your own network can help** (see the end of this page). That is the way to add
+more free computing power without changing the studio.
 
 ## What each free service actually offers
 
@@ -23,18 +26,31 @@ legitimately use, so none is wired in. GitHub is used for what it is good at: ho
 
 ## What the studio does instead
 
-- **CPU-first.** The image stack (Realistic Vision + LCM-LoRA), the identity adapter, depth, speech, recognition, the local
-  language model and FFmpeg all run on a CPU with 8 GB of RAM. Measured on 4 vCPUs with no GPU: about 2 minutes per
-  512x896 image, a few seconds per camera-move clip, speech faster than real time, about 9 words per second for the
-  script writer.
-- **A resource manager.** It detects CPU, RAM (including container limits), disk and any NVIDIA GPU, keeps a measured memory
-  budget, runs heavy jobs one at a time, unloads idle models to fit the next one, and refuses a job that can never fit
-  instead of crashing the machine.
-- **GPU is automatic if you have one.** Nothing is faster than detecting a CUDA GPU and using it, but the code paths for
-  GPU-only models (Wan, CogVideoX, LTX-Video) are deliberately **not** shipped because they could not be tested here.
+- **Everything on the processor.** Video, pictures, lip-sync, voices, speech recognition, the script writer and FFmpeg all run
+  without a graphics card. The video model normally needs a large card; the studio has its own 8-bit runner that streams it
+  through about 3.3 GB of memory (see [ARCHITECTURE.md](ARCHITECTURE.md)). Measured times are in the [README](../README.md).
+- **A plan for the memory.** The engine detects processor, memory (including container limits), disk and graphics card, knows
+  the measured need of every job, runs heavy jobs one at a time, unloads idle models, and refuses a job that can never fit
+  instead of crashing the computer. The complete studio needs a computer with about 12 GB of memory or more. On a smaller one it
+  offers what fits and says why the rest does not.
+- **No untested promises.** A graphics card is detected, but there is no code path for it yet, because none could be tested. The
+  interface says so and does not offer it.
 
-## What would be needed for more
+## Add more free computing power
 
-Generative video (real subject motion) needs a CUDA GPU or well over 8 GB of RAM. The honest zero-cost routes are: run the
-studio on a machine you own that has a GPU, or run the model notebooks by hand on a free notebook service within its terms.
-The studio does not automate free-tier cloud services.
+`npm run studio:helper` turns another computer into a helper. It needs the same code and the same models, no account and no
+service in between:
+
+1. Open **Settings** in the studio and switch on "Let other computers in my network help". The studio then listens on port 4200
+   and shows a command with a secret key.
+2. Run this command on the other computer. It checks its models, connects, and takes over video, lip-sync, smoothing and
+   sharpening jobs. With one helper, two scenes are made at the same time.
+3. If a helper is closed or loses its connection, its job goes back into the queue and the studio finishes it itself.
+
+A helper asks the studio for work, never the other way round, so nothing has to be opened on the helper's side. The same
+connection would work for a computer with a graphics card: only the program that runs on the helper would need another model
+runner, the studio itself stays as it is. Use it only in a network you trust: the connection is protected by the key but not
+encrypted.
+
+The studio does not automate free cloud accounts. If you run a helper by hand on a free notebook service, its terms apply (see
+the table) and you must build the connection to your network yourself; this was not tested.
