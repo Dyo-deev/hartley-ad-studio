@@ -1,140 +1,173 @@
-"""Image generation: Realistic Vision V5.1 (SD 1.5, CreativeML OpenRAIL-M) + LCM-LoRA for 4-6 step CPU sampling,
-IP-Adapter-Plus-Face (Apache-2.0) for character identity."""
+"""Pictures: Realistic Vision V5.1 (CreativeML OpenRAIL-M) with LCM-LoRA, and IP-Adapter Plus Face (Apache-2.0) to keep a
+learned face. The networks are in picturenet.py."""
 import os
 import time
 
-from common import Cancelled, check_cancel, model_path, threads, release_memory
+import numpy as np
 
-_pipe = None
-_ip_loaded = False
+from common import check_cancel, model_path, release_memory, threads
 
-REALISM = "RAW photo, natural skin texture, soft natural light, 35mm film, shallow depth of field, high detail"
 NEGATIVE = ("cartoon, anime, 3d render, cgi, illustration, painting, sketch, text, watermark, logo, cropped face, out of frame, "
             "worst quality, low quality, blurry, jpeg artifacts, deformed, disfigured, bad anatomy, extra fingers, mutated hands, "
             "fused fingers, extra limbs, long neck, cloned face, plastic skin, uncanny")
+READINGS = 2  # the text encoder reads 75 tokens at a time
+WHOLE = 0.3  # with two people: how much the description of the whole picture counts next to that of the person in each half
+APART = 2  # how many passes draw two people apart before they are put into one picture
+FAINT = 0.25  # how much of their strength learned faces have in these passes; with all of it, every picture becomes a close-up
+GUIDED = 2  # the first passes decide what is in the picture and where; only they are also steered away from what must not appear
+_loaded = {}
 
 
-def _load():
-    global _pipe, _ip_loaded
-    if _pipe is not None:
-        return _pipe
-    import torch
-    from diffusers import AutoencoderKL, LCMScheduler, StableDiffusionPipeline
-    torch.set_num_threads(threads())
-    vae = AutoencoderKL.from_pretrained(model_path("sd-vae-ft-mse"))
-    ckpt = os.path.join(model_path("realistic-vision-v5.1"), "Realistic_Vision_V5.1_fp16-no-ema.safetensors")
-    pipe = StableDiffusionPipeline.from_single_file(ckpt, vae=vae, safety_checker=None, config=model_path("sd15-config"), local_files_only=True,
-                                                    torch_dtype=torch.float32)
-    pipe.scheduler = LCMScheduler.from_config(pipe.scheduler.config)
-    pipe.load_lora_weights(model_path("lcm-lora-sd15"), weight_name="pytorch_lora_weights.safetensors")
-    pipe.fuse_lora()
-    pipe.unload_lora_weights()
-    pipe.load_ip_adapter(model_path("ip-adapter-plus-face-sd15"), subfolder="models", weight_name="ip-adapter-plus-face_sd15.safetensors",
-                         image_encoder_folder=None)
-    pipe.vae.enable_tiling()
-    pipe.vae.enable_slicing()
-    pipe.set_progress_bar_config(disable=True)
-    _pipe = pipe
-    return pipe
+def _keep(name, key, make):
+    """Networks stay in memory until another size is needed."""
+    if _loaded.get(name, (None,))[0] != key:
+        _loaded.pop(name, None)
+        release_memory()
+        _loaded[name] = (key, make())
+    return _loaded[name][1]
 
 
-def fit_prompt(tokenizer, parts, limit=75):
-    """Join prompt parts (most important first) until the CLIP 77-token window is full."""
-    used = []
-    for part in parts:
-        part = (part or "").strip().strip(",")
-        if not part:
+def _tokenizer():
+    def make():
+        from transformers import CLIPTokenizer
+        return CLIPTokenizer.from_pretrained(model_path("sd15-config", "tokenizer"))
+    return _keep("tokenizer", 0, make)
+
+
+def split_prompt(tokenizer, parts, limit=75, most=READINGS):
+    """Longer descriptions are divided at commas into readings, most important parts first; the rest is left out."""
+    def size(text):
+        return len(tokenizer(text, truncation=False, verbose=False).input_ids) - 2
+    out, said = [""], set()
+    for clause in (c.strip() for part in parts for c in str(part or "").split(",")):
+        if not clause or clause.lower() in said:
             continue
-        trial = ", ".join(used + [part])
-        if len(tokenizer(trial).input_ids) - 2 > limit:
-            if not used:  # a single over-long part: cut words
-                words = part.split()
-                while words and len(tokenizer(", ".join(words)).input_ids) - 2 > limit:
-                    words.pop()
-                used.append(" ".join(words))
-            continue
-        used.append(part)
-    return ", ".join(used)
+        said.add(clause.lower())
+        while size(clause) > limit:
+            clause = clause.rsplit(" ", 1)[0]
+        trial = f"{out[-1]}, {clause}" if out[-1] else clause
+        if size(trial) <= limit:
+            out[-1] = trial
+        elif len(out) < most:
+            out.append(clause)
+        else:
+            break
+    return out
 
 
-def _embeds(paths, cfg):
+def read(reader, tokenizer, parts):
+    """What the picture network gets to know about a description."""
+    texts = (split_prompt(tokenizer, parts) + [""] * READINGS)[:READINGS]
+    return reader(tokenizer(texts, padding="max_length", max_length=77, truncation=True).input_ids)
+
+
+def _face(path):
+    """Tokens for the picture network from a learned face, and those of an empty picture for comparison."""
     import torch
-    pos, neg = [], []
-    for p in paths:
-        d = torch.load(p, weights_only=True)
-        pos.append(d["pos"])
-        neg.append(d["neg"])
-    pos = torch.stack(pos).mean(0)  # average several references of the same person
-    neg = torch.stack(neg).mean(0)
-    pos, neg = pos[None, None, ...], neg[None, None, ...]  # [1 image, 1 adapter, tokens, dim] as diffusers expects
-    return torch.cat([neg, pos], 0) if cfg else pos
+    from picturenet import face_tokens
+    d = torch.load(path, weights_only=True)
+    return [face_tokens(d[k].numpy().reshape(257, 1280)) for k in ("pos", "neg")]
+
+
+def _halves(width):
+    """Where the left and the right person are: each has a half, and in the middle one passes into the other."""
+    right = np.clip((np.linspace(0, 1, width) - 0.44) / 0.12, 0, 1).astype(np.float32)
+    return 1 - right, right
+
+
+def _faces(refs, strength, height, width):
+    """Learned faces and their places: one person counts everywhere, of two people the first is on the left. None: not learned."""
+    faces, blank = np.zeros((2, 16, 768), np.float32), np.zeros((2, 16, 768), np.float32)
+    where = np.zeros((2, 1, height // 8, width // 8), np.float32)
+    for i, path in enumerate(refs[:2]):
+        if path:
+            faces[i], blank[i] = _face(path)
+            where[i] = strength * (1 if len(refs) == 1 else _halves(width // 8)[i])
+    return faces, blank, where
+
+
+def _texts(reader, tok, parts, people, height, width):
+    """The description of the whole picture, and of two people one more each, which counts most in their own half."""
+    texts, said = np.zeros((3, 77 * READINGS, 768), np.float32), np.zeros((3, 1, height // 8, width // 8), np.float32)
+    texts[0], said[0] = read(reader, tok, parts)[0], 1
+    if len(people) == 2:
+        said[0] = WHOLE
+        for i, half in enumerate(_halves(width // 8)):
+            texts[i + 1], said[i + 1] = read(reader, tok, people[i])[0], (1 - WHOLE) * half
+    return texts, said
+
+
+def _apart(net, x, t, texts, faces, strengths):
+    """Left to itself, the model draws one person in the middle. So at first each of two people is drawn alone, in a view of the
+    picture that is moved sideways until their half is in the middle; the halves of both views are then put together."""
+    everywhere, nothing = np.ones((1, 1, *x.shape[2:]), np.float32), np.zeros((1, 1, *x.shape[2:]), np.float32)
+    out, quarter = 0, x.shape[3] // 4
+    for i, half in enumerate(_halves(x.shape[3])):
+        move = -quarter if i else quarter
+        seen = net(np.roll(x, move, 3), t, texts[[i + 1, 0, 0]], np.concatenate([everywhere, nothing, nothing]), faces[[i, i]], np.concatenate([everywhere * strengths[i], nothing]))
+        out = out + np.roll(seen, -move, 3) * half
+    return out.astype(np.float32)
 
 
 def generate(p, progress):
-    """params: parts[] (prompt pieces, priority order) or prompt, negative, width, height, steps, guidance, seed, out,
-    refs[] (embedding files from embed_reference), ipScale."""
-    import torch
-    pipe = _load()
+    """params: parts[] (pieces of the description, most important first) or prompt, people[] (for two people: the parts that
+    describe the one on the left and the one on the right), against (what must not appear), width, height, steps, guidance,
+    seed, out, refs[] (files from embed_reference, one place per person in the picture), ipScale."""
+    from PIL import Image
+    import picturenet
     t0 = time.time()
-    W, H = int(p.get("width", 512)), int(p.get("height", 896))
-    steps = int(p.get("steps", 5))
+    width, height = (int(p.get(k, d)) // 8 * 8 for k, d in (("width", 512), ("height", 896)))
     guidance = float(p.get("guidance", 1.5))
-    cfg = guidance > 1.0
-    prompt = fit_prompt(pipe.tokenizer, p.get("parts") or [p["prompt"]])
-    negative = p.get("negative") or NEGATIVE
-    refs = [r for r in (p.get("refs") or []) if os.path.exists(r)]
-    kwargs = {}
-    if refs:
-        pipe.set_ip_adapter_scale(float(p.get("ipScale", 0.62)))
-        kwargs["ip_adapter_image_embeds"] = [_embeds(refs, cfg)]
-    else:
-        pipe.set_ip_adapter_scale(0.0)
-        zeros = torch.zeros(1, 1, 257, 1280)
-        kwargs["ip_adapter_image_embeds"] = [torch.cat([zeros, zeros], 0) if cfg else zeros]
-
-    def on_step(pp, i, t, cb):
-        check_cancel()
-        progress(5 + 80 * (i + 1) / steps, f"Sampling step {i + 1}/{steps}")
-        return cb
-
-    progress(2, "Model ready, sampling")
-    gen = torch.Generator().manual_seed(int(p.get("seed", 1)))
-    out = pipe(prompt=prompt, negative_prompt=negative if cfg else None, width=W, height=H, num_inference_steps=steps, guidance_scale=guidance,
-               generator=gen, callback_on_step_end=on_step, output_type="latent", **kwargs)
-    progress(88, "Decoding image")
+    tok = _tokenizer()
+    parts = p.get("parts") or [p["prompt"]]
+    refs = [r if r and os.path.exists(r) else None for r in p.get("refs") or []]
+    progress(1, "Reading the description")
+    reader = picturenet.TextReader()
+    people = p.get("people") or []
+    together = len(people) == 2
+    yes, said = _texts(reader, tok, parts, people, height, width)
+    no, all_over = _texts(reader, tok, [p.get("against"), NEGATIVE], [], height, width)
+    del reader
+    faces, blank, where = _faces(refs, float(p.get("ipScale", 0.62)), height, width)
     check_cancel()
-    latents = out.images
-    with torch.inference_mode():
-        img = pipe.vae.decode(latents / pipe.vae.config.scaling_factor, return_dict=False)[0]
-    img = pipe.image_processor.postprocess(img, output_type="pil")[0]
+    progress(3, "Preparing the picture model")
+    net = _keep("net", (height, width), lambda: picturenet.PictureNet(height, width, READINGS))
+    random = np.random.default_rng(int(p.get("seed", 1)))
+    steps = picturenet.Steps(int(p.get("steps", 5)))
+    x = random.standard_normal((1, 4, height // 8, width // 8)).astype(np.float32)
+    n = len(steps.at)
+    for i, t in enumerate(steps.at):
+        check_cancel()
+        progress(10 + 75 * i / n, f"Drawing, pass {i + 1} of {n}")
+        noise = _apart(net, x, int(t), yes, faces, FAINT * where.max((1, 2, 3))) if together and i < APART else net(x, int(t), yes, said, faces, where)
+        if guidance > 1 and i < GUIDED:
+            other = net(x, int(t), no, all_over, blank, where)
+            noise = other + guidance * (noise - other)
+        x = steps.next(i, x, noise, random)
+    check_cancel()
+    progress(86, "Developing the picture")
+    px = _keep("decoder", (height, width), lambda: picturenet.decoder(height, width)).decode(x)[0].transpose(1, 2, 0)
+    img = Image.fromarray(((np.clip(px, -1, 1) + 1) * 127.5).round().astype(np.uint8))
     os.makedirs(os.path.dirname(p["out"]), exist_ok=True)
     img.save(p["out"])
-    return {"path": p["out"], "prompt": prompt, "seed": int(p.get("seed", 1)), "width": W, "height": H, "steps": steps, "seconds": round(time.time() - t0, 1),
-            "identityRefs": len(refs)}
+    return {"path": p["out"], "prompt": ", ".join(split_prompt(tok, parts)), "seed": int(p.get("seed", 1)), "width": width, "height": height, "steps": n, "seconds": round(time.time() - t0, 1), "identityRefs": sum(map(bool, refs))}
 
 
 def embed_reference(p, progress):
-    """params: image, out. Face-crops the image and stores CLIP-ViT-H features for the IP-Adapter."""
-    global _pipe
+    """params: image, out. Cuts out the face and stores what CLIP ViT-H sees in it, for the IP-Adapter."""
     import torch
     from PIL import Image
     from transformers import CLIPImageProcessor, CLIPVisionModelWithProjection
     import faces
-    _pipe = None  # the encoder is large; free the sampler first
-    release_memory()
-    src = p["image"]
-    crop = p["out"] + ".face.png"
+    unload()  # the image encoder is large
+    src, crop = p["image"], p["out"] + ".face.png"
     r = faces.crop_face({"path": src, "out": crop, "margin": float(p.get("margin", 0.5))})
-    use = crop if r.get("found") else src
-    progress(10, "Loading image encoder")
+    progress(10, "Loading the image encoder")
     torch.set_num_threads(threads())
-    base = model_path("clip-vit-h-image-encoder", "models", "image_encoder")
-    enc = CLIPVisionModelWithProjection.from_pretrained(base, torch_dtype=torch.float32).eval()
-    proc = CLIPImageProcessor()
-    px = proc(Image.open(use).convert("RGB"), return_tensors="pt").pixel_values
+    enc = CLIPVisionModelWithProjection.from_pretrained(model_path("clip-vit-h-image-encoder", "models", "image_encoder"), torch_dtype=torch.float32).eval()
+    px = CLIPImageProcessor()(Image.open(crop if r.get("found") else src).convert("RGB"), return_tensors="pt").pixel_values
     with torch.inference_mode():
-        pos = enc(px, output_hidden_states=True).hidden_states[-2]
-        neg = enc(torch.zeros_like(px), output_hidden_states=True).hidden_states[-2]
+        pos, neg = (enc(x, output_hidden_states=True).hidden_states[-2] for x in (px, torch.zeros_like(px)))
     os.makedirs(os.path.dirname(p["out"]), exist_ok=True)
     torch.save({"pos": pos[0].clone(), "neg": neg[0].clone()}, p["out"])
     del enc
@@ -143,6 +176,5 @@ def embed_reference(p, progress):
 
 
 def unload():
-    global _pipe
-    _pipe = None
+    _loaded.clear()
     release_memory()
