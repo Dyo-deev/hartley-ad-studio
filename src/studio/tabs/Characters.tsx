@@ -114,11 +114,12 @@ function FromLibrary({ project, reload }: TabProps) {
   const [list, setList] = useState<LibraryCharacter[]>([]);
   useEffect(() => { void api.get<{ characters: LibraryCharacter[] }>('/api/library/characters').then((r) => setList(r.characters)).catch(() => {}); }, []);
   if (!list.length) return null;
-  const full = project.plan!.characters.length >= 3;
+  const { options } = useStudio(); const most = options?.maxCharacters || 3;
+  const full = project.plan!.characters.length >= most;
   return (
     <Card title="Saved characters"><ul className="list">{list.map((l) => (
       <li key={l.id} className="list-row"><img className="lib-thumb" src={`/libmedia/${l.id}/ref.png`} alt="" /><div className="grow"><strong>{l.name}</strong><p className="muted small clamp2">{l.appearance}</p></div>
-        <Button small icon="plus" busy={busy === l.id} reason={full ? 'A video can have at most 3 characters.' : null} onClick={() => void run(l.id, async () => { await api.post(`/api/projects/${project.id}/library/${l.id}`); await reload(); }, `${l.name} added`)}>Add</Button></li>
+        <Button small icon="plus" busy={busy === l.id} reason={full ? `A video can have at most ${most} characters.` : null} onClick={() => void run(l.id, async () => { await api.post(`/api/projects/${project.id}/library/${l.id}`); await reload(); }, `${l.name} added`)}>Add</Button></li>
     ))}</ul></Card>
   );
 }
@@ -126,6 +127,7 @@ function FromLibrary({ project, reload }: TabProps) {
 export default function Characters(props: TabProps) {
   const { project, reload } = props;
   const { busy, run } = useAction();
+  const { options } = useStudio(); const most = options?.maxCharacters || 3;
   const chars = project.plan!.characters;
   const lock = isProducing(project) ? PRODUCING_REASON : null;
   const textOnly = project.plan!.scenes.some((s) => s.visualKind === 'ai-video' && s.characterIds.length);
@@ -133,7 +135,7 @@ export default function Characters(props: TabProps) {
   return (
     <div className="stack gap">
       <Look {...props} />
-      <div className="row between wrap"><h2>Characters</h2><Button small icon="plus" busy={busy === 'add'} reason={firstReason(lock, chars.length >= 3 && 'A video can have at most 3 characters.')} onClick={() => void add()}>Add a character</Button></div>
+      <div className="row between wrap"><h2>Characters</h2><Button small icon="plus" busy={busy === 'add'} reason={firstReason(lock, chars.length >= most && `A video can have at most ${most} characters.`)} onClick={() => void add()}>Add a character</Button></div>
       {textOnly && <Notice tone="warn" title="A face can differ between scenes">Scenes made as "AI video" from text only follow the description. Choose "Picture to video" for scenes where the face must stay the same: they start from a picture with the learned face.</Notice>}
       {!chars.length ? <Empty title="No recurring characters">The scenes show places, animals, things or people who appear once. Add a character to keep someone the same in several scenes.</Empty> : chars.map((c) => <CharacterCard key={c.id} project={project} c={c} reload={reload} />)}
       <p className="muted small">Only use photos of people who agreed to it. Photos stay on this computer.</p>

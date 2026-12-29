@@ -5,10 +5,10 @@ import { StudioProvider, parseRoute, useHash, useStudio, type Page } from './cor
 import { api } from './api';
 import { Button, Icon, Notice, Progress, useOutsideClose } from './ui';
 import Dashboard from './Dashboard';
+import Projects from './Projects';
 
 const Create = lazy(() => import('./Create'));
 const ClipStudio = lazy(() => import('./ClipStudio'));
-const Projects = lazy(() => import('./Projects'));
 const LibraryPage = lazy(() => import('./LibraryPage'));
 const Models = lazy(() => import('./Models'));
 const Settings = lazy(() => import('./Settings'));

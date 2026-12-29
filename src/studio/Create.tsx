@@ -17,7 +17,7 @@ export default function Create() {
   const gates = useGates();
   const { busy, run } = useAction();
   const [f, setF] = useState(() => kept);
-  const [estimate, setEstimate] = useState<{ scenes: number; aiScenes: number; seconds: number; measured: boolean } | null>(null);
+  const [estimate, setEstimate] = useState<{ scenes: number; aiScenes: number; seconds: number; length: number; speakers: string[]; narrated: boolean; measured: boolean } | null>(null);
   const [playing, setPlaying] = useState(false);
   const player = useRef<HTMLAudioElement | null>(null);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
@@ -25,15 +25,18 @@ export default function Create() {
   useEffect(() => () => player.current?.pause(), []);
 
   const { visuals, mode, videoQuality, upscale } = f;
-  const spoken = f.hasScript ? f.script.trim().split(/\s+/).filter(Boolean).length : 0;
-  const durationSec = spoken ? Math.max(5, Math.min(90, Math.round(spoken / 2.4))) : f.durationSec; // own words decide the length
+  const script = f.hasScript ? f.script.trim() : '';
   const people = f.people.length;
   const llm = !!system?.capabilities.planner.llm && f.planner !== 'template';
-  const dialogue = llm && f.speaking !== 'narrator';
-  useEffect(() => {
-    const t = setTimeout(() => { void api.post<NonNullable<typeof estimate>>('/api/estimate', { visuals, durationSec, mode, videoQuality, upscale, characters: people, dialogue }).then(setEstimate).catch(() => setEstimate(null)); }, 200);
+  const dialogue = llm && f.speaking !== 'narrator'; const conversation = dialogue && f.speaking === 'both';
+  const names = f.people.map((p) => p.name.trim()).filter(Boolean).join('|');
+  const { durationSec, pace } = f;
+  useEffect(() => { // the studio reads the wishes the same way it will when it writes the video
+    const characters = names ? names.split('|').map((name) => ({ name })) : [];
+    const t = setTimeout(() => { void api.post<NonNullable<typeof estimate>>('/api/estimate', { visuals, durationSec, mode, videoQuality, upscale, pace, script, characters, dialogue, conversation }).then(setEstimate).catch(() => setEstimate(null)); }, 300);
     return () => clearTimeout(t);
-  }, [visuals, durationSec, mode, videoQuality, upscale, people, dialogue]);
+  }, [visuals, durationSec, mode, videoQuality, upscale, pace, script, names, dialogue, conversation]);
+  const speakers = script ? estimate?.speakers || [] : [];
 
   const voices = useMemo(() => (options?.voices || []).filter((v) => v.lang === f.language), [options, f.language]);
   if (!options || !system) return null;
@@ -42,8 +45,8 @@ export default function Create() {
   const voice = f.voice || undefined; // none: the studio picks one that fits the story
 
   const create = (then: 'plan' | 'produce' | 'blank') => run(then, async () => {
-    const body = { idea: f.idea, mode, durationSec, visuals, look: f.look, videoQuality, language: f.language, voice, speed: f.speed, dialogue, conversation: dialogue && f.speaking === 'both', captions: f.captions, captionStyle: f.captionStyle, music: f.music === 'auto' ? undefined : f.music === 'none' ? false : f.music,
-      sfx: f.sfx, style: f.style, quality: f.quality, pace: f.pace, smooth: f.smooth, upscale, script: f.hasScript ? f.script : '', characters: f.people.filter((p) => p.name.trim()), blank: then === 'blank' };
+    const body = { idea: f.idea, mode, durationSec, visuals, look: f.look, videoQuality, language: f.language, voice, speed: f.speed, dialogue, conversation, captions: f.captions, captionStyle: f.captionStyle, music: f.music === 'auto' ? undefined : f.music === 'none' ? false : f.music,
+      sfx: f.sfx, style: f.style, quality: f.quality, pace: f.pace, smooth: f.smooth, upscale, script, characters: f.people.filter((p) => p.name.trim()), blank: then === 'blank' };
     const p = await api.post<Project>('/api/projects', body);
     if (then !== 'blank') await api.post(`/api/projects/${p.id}/${then}`, { planner: f.planner });
     kept = start();
@@ -68,14 +71,15 @@ export default function Create() {
       <Card>
         <Field label="What is your video about?"><textarea rows={4} value={f.idea} maxLength={1200} onChange={(e) => set({ idea: e.target.value })} placeholder="A lighthouse keeper finds a message in a bottle with tomorrow's date on it" /></Field>
         <div className="mt-s"><Switch checked={f.hasScript} onChange={(v) => set({ hasScript: v })} label="I already have the words" /></div>
-        {f.hasScript && <Field label="Your script" hint={dialogue ? 'Every word is kept. Write a name before a line to let that person say it, for example "Rosa: Good morning!". The narrator reads the other lines.' : 'Every word is kept and divided over the scenes.'}><textarea rows={6} value={f.script} maxLength={3000} onChange={(e) => set({ script: e.target.value })} /></Field>}
+        {f.hasScript && <Field label="Your script" hint={dialogue ? 'Every word is kept. Write a name before a line to let that person say it, for example "Rosa: Good morning!".' : 'Every word is kept and divided over the scenes.'}><textarea rows={6} value={f.script} maxLength={3000} onChange={(e) => set({ script: e.target.value })} /></Field>}
+        {speakers.length > 0 && <p className="small mt-s"><Icon name="user" size={14} /> {speakers.length === 1 ? `${speakers[0]} speaks` : `${speakers.slice(0, -1).join(', ')} and ${speakers.at(-1)} speak`}{estimate?.narrated ? '. The narrator reads the other lines.' : '.'}</p>}
       </Card>
 
       <Card title="Kind of video">
         <div className="pills" role="radiogroup" aria-label="Kind of video">{options.modes.map((x) => <button key={x.id} type="button" role="radio" aria-checked={x.id === mode} className={`pill ${x.id === mode ? 'on' : ''}`} onClick={() => set({ mode: x.id })}>{x.name}</button>)}</div>
         {m && <p className="muted small mt-s">{m.blurb} The story goes: {m.arc.map((x) => x.toLowerCase()).join(', ')}.</p>}
         <div className="form-grid mt-s">
-          {spoken ? <p className="muted small">Length: about {durationSec} s, as long as your words take.</p>
+          {script ? <p className="muted small">{estimate?.length ? `Length: about ${estimate.length} s, as long as your words take.` : 'Your words decide the length.'}</p>
             : <Field label={`Length: about ${durationSec} s`}><input type="range" min={6} max={60} step={1} value={durationSec} onChange={(e) => set({ durationSec: Number(e.target.value) })} /></Field>}
         </div>
       </Card>
@@ -93,8 +97,8 @@ export default function Create() {
 
       <Card title="Voice, music and captions">
         <div className="field"><span className="field-label">Who speaks</span>
-          <Seg label="Who speaks" value={llm ? f.speaking : 'narrator'} onChange={(v) => set({ speaking: v as typeof f.speaking })} options={[{ id: 'narrator', label: 'A narrator' }, { id: 'camera', label: 'One person, to the camera', disabled: !llm }, { id: 'both', label: 'Two people, to each other', disabled: !llm }]} />
-          <span className="field-hint">{!llm ? 'People can speak when the AI writer writes the script.' : !dialogue ? 'You hear a voice, and see what it tells about.' : `Every second scene shows ${f.speaking === 'both' ? 'the two talking' : 'the person talking'}; the scenes between show what it is about. ${caps.lipSync.available ? 'Lips follow the voices.' : `Lips do not follow the voices: ${caps.lipSync.reason.replace(/^./, (x) => x.toLowerCase())}`}`}</span></div>
+          <Seg label="Who speaks" value={llm ? f.speaking : 'narrator'} onChange={(v) => set({ speaking: v as typeof f.speaking })} options={[{ id: 'narrator', label: 'Narrator' }, { id: 'camera', label: 'One person', disabled: !llm }, { id: 'both', label: 'Two people', disabled: !llm }]} />
+          <span className="field-hint">{!llm ? 'People can speak when the AI writer writes the script.' : !dialogue ? 'You hear a voice, and see what it tells about.' : `Every second scene shows ${f.speaking === 'both' ? 'two people talking to each other' : 'somebody talking to the camera'}; the scenes between show what it is about. ${caps.lipSync.available ? 'Lips follow the voices.' : `Lips do not follow the voices: ${caps.lipSync.reason.replace(/^./, (x) => x.toLowerCase())}`}`}</span></div>
         <div className="form-grid mt-s">
           <Field label="Language"><select value={f.language} onChange={(e) => set({ language: e.target.value, voice: '' })}>{options.languages.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
           <div className="field"><label className="field-label" htmlFor="new-voice">Voice</label>
@@ -111,7 +115,7 @@ export default function Create() {
         </div>
       </Card>
 
-      <Card title="Who is in the video" actions={<Button small icon="plus" disabled={people >= 3} onClick={() => set({ people: [...f.people, { name: '', appearance: '', wardrobe: '', gender: 'female' }] })}>Add a person</Button>}>
+      <Card title="Who is in the video" actions={<Button small icon="plus" disabled={people >= options.maxCharacters} onClick={() => set({ people: [...f.people, { name: '', appearance: '', wardrobe: '', gender: 'female' }] })}>Add a person</Button>}>
         {!people ? <p className="muted small">Optional. Without this the script invents people only when the story needs them. A person you describe here looks the same in every scene.</p> : f.people.map((p, i) => (
           <div key={i} className="char-row">
             <Field label="Name"><input value={p.name} maxLength={40} onChange={(e) => person(i, { name: e.target.value })} /></Field>
