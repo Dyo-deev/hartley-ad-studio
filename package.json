@@ -1,26 +1,22 @@
 {
-  "name": "hartley-ad-studio",
+  "name": "cloud-ultra-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "node --test --test-timeout=30000 studio/test/*.test.mjs",
     "typecheck": "tsc -b --pretty false",
-    "assets:ffmpeg": "node scripts/copy-ffmpeg.mjs",
-    "postinstall": "node scripts/copy-ffmpeg.mjs",
-    "test": "node --test studio/test/engine.test.mjs",
     "studio": "node studio/server.mjs",
     "studio:setup": "node scripts/studio-setup.mjs",
-    "studio:test": "node --test studio/test/engine.test.mjs",
+    "studio:helper": "node scripts/studio-helper.mjs",
     "studio:e2e": "node scripts/studio-e2e.mjs",
+    "studio:ui-test": "node scripts/studio-ui-test.mjs",
     "studio:verify": "node scripts/verify-registry.mjs"
   },
   "dependencies": {
-    "@ffmpeg/core": "0.12.6",
-    "@ffmpeg/ffmpeg": "0.12.10",
-    "@fontsource-variable/fraunces": "^6.0.1",
     "@fontsource-variable/manrope": "^6.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -31,5 +27,6 @@
     "@vitejs/plugin-react": "^6.0.1",
     "typescript": "^5.9.3",
     "vite": "^8.4.6"
-  }
+  },
+  "description": "Zero-cost, local AI video studio for TikTok: real generative video, voices, lip-sync, sound, editing and 1080x1920 export."
 }
