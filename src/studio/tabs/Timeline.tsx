@@ -1,15 +1,19 @@
+/** Multi-track editor: trim, speed, transitions, colour, levels, captions and text. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api, mediaUrl } from '../api';
 import { firstReason, useAction, useStudio } from '../core';
-import { Button, Card, Chip, Empty, Field, Notice, Seg, Switch, fmtTime, title } from '../ui';
-import type { AudioClip, CaptionClip, Project, Timeline, VideoClip } from '../types';
-import { isProducing, type TabProps } from './common';
-import { PEAKS_PER_SEC, cloneTl, relayout, usePeaks } from './timeline-lib';
+import { Button, Chip, Empty, Field, Notice, Seg, Switch, fmtTime, title } from '../ui';
+import type { AudioClip, Project, Timeline, VideoClip } from '../types';
+import { PRODUCING_REASON, isProducing, lipsMatched, listed, withoutPicture, type TabProps } from './common';
+import { CaptionEditor, CaptionStyle, TextEditor, captionText, newText } from './caption-parts';
+import { PEAKS_PER_SEC, usePeaks } from './timeline-lib';
 import { PreviewPlayer, usePreview } from './Preview';
+import { useTimelineDraft } from './use-timeline';
 
-type Sel = { kind: 'video' | 'voice' | 'sfx' | 'music' | 'captions'; id: string } | null;
+type Lane = 'video' | 'voice' | 'sfx' | 'music' | 'captions' | 'text';
+type Sel = { kind: Lane; id: string } | null;
 const LABEL_W = 76;
-const LANES = [['video', 'Video'], ['voice', 'Voice'], ['sfx', 'Effects'], ['music', 'Music'], ['captions', 'Captions']] as const;
+const LANES: [Lane, string][] = [['video', 'Video'], ['text', 'Text'], ['captions', 'Captions'], ['voice', 'Voice'], ['sfx', 'Effects'], ['music', 'Music']];
 
 function Wave({ url, widthPx, trimIn, dur, tone }: { url: string; widthPx: number; trimIn: number; dur: number; tone: string }) {
   const peaks = usePeaks(url);
@@ -31,9 +35,9 @@ function Wave({ url, widthPx, trimIn, dur, tone }: { url: string; widthPx: numbe
   return <canvas ref={ref} width={Math.max(2, Math.min(2400, Math.round(widthPx)))} height={34} className="wave" aria-hidden="true" />;
 }
 
-function Inspector({ tl, sel, project, patch, move }: { tl: Timeline; sel: NonNullable<Sel>; project: Project; patch: (fn: (t: Timeline) => void) => void; move: (id: string, d: -1 | 1) => void }) {
+function Inspector({ tl, sel, project, patch, move, clear }: { tl: Timeline; sel: NonNullable<Sel>; project: Project; patch: (fn: (t: Timeline) => void) => void; move: (id: string, d: -1 | 1) => void; clear: () => void }) {
   const { options } = useStudio();
-  const sceneNo = (sid?: string) => project.plan?.scenes.find((s) => s.id === sid)?.index ?? '';
+  const sceneNo = (sid?: string | null) => project.plan?.scenes.find((s) => s.id === sid)?.index ?? '';
   if (sel.kind === 'video') {
     const c = tl.tracks.video.find((x) => x.id === sel.id);
     if (!c) return null;
@@ -44,84 +48,71 @@ function Inspector({ tl, sel, project, patch, move }: { tl: Timeline; sel: NonNu
     const over = srcLen != null && c.trimIn + c.duration * c.speed > srcLen + 0.05;
     return (
       <div className="insp">
-        <h4>Scene {sceneNo(c.sceneId)} clip</h4>
+        <h4>Scene {sceneNo(c.sceneId)}</h4>
         <div className="form-grid tight">
           <Field label={`Length: ${c.duration.toFixed(1)} s`}><input type="range" min={0.5} max={15} step={0.1} value={c.duration} onChange={(e) => upd({ duration: Number(e.target.value) })} /></Field>
-          <Field label={`Trim start: ${c.trimIn.toFixed(1)} s`}><input type="range" min={0} max={Math.max(0, (srcLen ?? 10) - 0.5)} step={0.1} value={c.trimIn} onChange={(e) => upd({ trimIn: Number(e.target.value) })} /></Field>
-          <Field label={`Speed: ${c.speed.toFixed(2)}×`} hint={c.speed < 1 ? 'Slow motion' : c.speed > 1 ? 'Faster' : undefined}><input type="range" min={0.25} max={2} step={0.05} value={c.speed} onChange={(e) => upd({ speed: Number(e.target.value) })} /></Field>
-          <Field label="Colour grade"><select value={c.grade ?? ''} onChange={(e) => upd({ grade: e.target.value || null })}><option value="">Project grade ({tl.settings.grade})</option>{[...(options?.grades || []), 'none'].map((g) => <option key={g} value={g}>{title(g)}</option>)}</select></Field>
-          <Field label="Transition into this clip" hint={idx === 0 ? 'The first clip has no transition.' : undefined}>
-            <select disabled={idx === 0} value={c.transitionIn?.type ?? 'none'} onChange={(e) => upd({ transitionIn: e.target.value === 'none' ? null : { type: e.target.value, duration: c.transitionIn?.duration ?? 0.3 } })}>{options?.transitions.map((t) => <option key={t} value={t}>{title(t)}</option>)}</select>
-          </Field>
+          <Field label={`Skip at the start: ${c.trimIn.toFixed(1)} s`}><input type="range" min={0} max={Math.max(0, (srcLen ?? 10) - 0.5)} step={0.1} value={c.trimIn} onChange={(e) => upd({ trimIn: Number(e.target.value) })} /></Field>
+          <Field label={`Speed: ${c.speed.toFixed(2)}`}><input type="range" min={0.25} max={2} step={0.05} value={c.speed} onChange={(e) => upd({ speed: Number(e.target.value) })} /></Field>
+          <Field label="Colours"><select value={c.grade ?? ''} onChange={(e) => upd({ grade: e.target.value || null })}><option value="">As the whole video ({tl.settings.grade})</option>{[...(options?.grades || []), 'none'].map((g) => <option key={g} value={g}>{title(g)}</option>)}</select></Field>
+          <Field label="Transition from the scene before"><select disabled={idx === 0} value={c.transitionIn?.type ?? 'none'} onChange={(e) => upd({ transitionIn: e.target.value === 'none' ? null : { type: e.target.value, duration: c.transitionIn?.duration ?? 0.3 } })}>{options?.transitions.map((t) => <option key={t} value={t}>{t === 'none' ? 'Hard cut' : title(t)}</option>)}</select></Field>
           <Field label={`Transition length: ${(c.transitionIn?.duration ?? 0).toFixed(2)} s`}><input type="range" min={0.1} max={1.5} step={0.05} disabled={idx === 0 || !c.transitionIn} value={c.transitionIn?.duration ?? 0.3} onChange={(e) => upd({ transitionIn: { type: c.transitionIn?.type ?? 'fade', duration: Number(e.target.value) } })} /></Field>
         </div>
-        {over && <p className="issue warn">This is longer than the camera clip ({srcLen?.toFixed(1)} s): the last frame is held.</p>}
-        <div className="row wrap tight"><Button small icon="chevron" onClick={() => move(c.id, -1)} disabled={idx === 0} className="flip">Move earlier</Button><Button small icon="chevron" onClick={() => move(c.id, 1)} disabled={idx === tl.tracks.video.length - 1}>Move later</Button></div>
-        <p className="muted small">Voice, effects and captions stay locked to their scene when you trim, speed up or reorder.</p>
+        {lipsMatched(scene) && (c.speed !== 1 || c.trimIn > 0.1) && <p className="issue warn">The lips in this scene follow the voice. With another speed or a skipped start they no longer fit.</p>}
+        {over && <p className="issue warn">Longer than the clip ({srcLen?.toFixed(1)} s): its last frame is held.</p>}
+        <div className="row wrap tight"><Button small icon="chevron" className="flip" onClick={() => move(c.id, -1)} disabled={idx === 0}>Earlier</Button><Button small icon="chevron" onClick={() => move(c.id, 1)} disabled={idx === tl.tracks.video.length - 1}>Later</Button></div>
+        <p className="muted small">Voice, effects and captions move along with their scene.</p>
       </div>
     );
   }
   if (sel.kind === 'captions') {
     const c = tl.tracks.captions.find((x) => x.id === sel.id);
-    if (!c) return null;
-    const upd = (fn: (cc: CaptionClip) => void) => patch((t) => fn(t.tracks.captions.find((x) => x.id === sel.id)!));
-    return (
-      <div className="insp"><h4>Scene {sceneNo(c.sceneId)} captions</h4>
-        <Switch checked={c.enabled} onChange={(v) => upd((cc) => { cc.enabled = v; })} label="Show these captions" />
-        <p className="muted small">Edit the spelling of a word. Timing comes from the voice and cannot be changed here.</p>
-        <div className="words">{c.words.map((w, i) => <input key={i} value={w.w} aria-label={`Caption word ${i + 1}`} style={{ width: `${Math.max(3, w.w.length + 1)}ch` }} onChange={(e) => upd((cc) => { cc.words[i].w = e.target.value; })} />)}</div>
-      </div>
-    );
+    return c ? <CaptionEditor clip={c} label={`Captions of scene ${sceneNo(c.sceneId)}`} onChange={(p) => patch((t) => { Object.assign(t.tracks.captions.find((x) => x.id === sel.id)!, p); })} /> : null;
   }
-  const list = (tl.tracks[sel.kind] as AudioClip[]);
-  const c = list.find((x) => x.id === sel.id);
+  if (sel.kind === 'text') {
+    const c = tl.tracks.text.find((x) => x.id === sel.id);
+    return c ? <TextEditor clip={c} project={project} tl={tl} onChange={(p) => patch((t) => { Object.assign(t.tracks.text.find((x) => x.id === sel.id)!, p); })} onRemove={() => { clear(); patch((t) => { t.tracks.text = t.tracks.text.filter((x) => x.id !== sel.id); }); }} /> : null;
+  }
+  const kind = sel.kind;
+  const c = tl.tracks[kind].find((x) => x.id === sel.id);
   if (!c) return null;
-  const upd = (p: Partial<AudioClip>) => patch((t) => { Object.assign((t.tracks[sel.kind] as AudioClip[]).find((x) => x.id === sel.id)!, p); });
+  const upd = (p: Partial<AudioClip>) => patch((t) => { Object.assign(t.tracks[kind].find((x) => x.id === sel.id)!, p); });
+  const voiceScene = project.plan?.scenes.find((x) => x.id === c.sceneId);
   return (
-    <div className="insp"><h4>{sel.kind === 'voice' ? `Scene ${sceneNo(c.sceneId)} voice` : sel.kind === 'sfx' ? `${title(c.name || 'Effect')} (scene ${sceneNo(c.sceneId)})` : 'Music bed'}</h4>
+    <div className="insp"><h4>{kind === 'voice' ? `Voice of scene ${sceneNo(c.sceneId)}` : kind === 'sfx' ? `${title(c.name || 'Effect')}, scene ${sceneNo(c.sceneId)}` : 'Music'}</h4>
       <div className="form-grid tight">
         <Field label={`Level: ${Math.round((c.volume ?? 1) * 100)}%`}><input type="range" min={0} max={2} step={0.05} value={c.volume ?? 1} onChange={(e) => upd({ volume: Number(e.target.value) })} /></Field>
-        {sel.kind !== 'music' && <Field label={`Starts ${(c.offset ?? 0).toFixed(2)} s into the scene`}><input type="range" min={0} max={12} step={0.05} value={c.offset ?? 0} onChange={(e) => upd({ offset: Number(e.target.value) })} /></Field>}
-        <Field label="Mute"><Switch checked={!!c.muted} onChange={(v) => upd({ muted: v })} label="Muted" /></Field>
+        {kind !== 'music' && <Field label={`Starts ${(c.offset ?? 0).toFixed(2)} s into the scene`}><input type="range" min={0} max={12} step={0.05} value={c.offset ?? 0} onChange={(e) => upd({ offset: Number(e.target.value) })} /></Field>}
+        <Field label="Sound"><Switch checked={!c.muted} onChange={(v) => upd({ muted: !v })} label="On" /></Field>
       </div>
+      {kind === 'voice' && lipsMatched(voiceScene) && Math.abs((c.offset ?? 0) - (voiceScene?.audio?.lead ?? 0)) > 0.1 && <p className="issue warn">The lips in this scene follow the voice, which should start at {(voiceScene?.audio?.lead ?? 0).toFixed(2)} s.</p>}
     </div>
   );
 }
 
-function Editor({ project, reload }: TabProps & { project: Project }) {
+function Editor({ project, reload }: TabProps) {
   const { options } = useStudio();
-  const { busy, run } = useAction();
-  const server = project.timeline!;
-  const [draft, setDraft] = useState<Timeline>(() => relayout(cloneTl(server)));
-  const [dirty, setDirty] = useState(false);
-  const [base, setBase] = useState(server);
+  const { draft, dirty, edit, save, revert, rebuild, busy } = useTimelineDraft(project, reload);
   const [sel, setSel] = useState<Sel>(null);
   const [pps, setPps] = useState(56);
   const [mode, setMode] = useState<'timeline' | 'render'>('timeline');
   const playheadRef = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const lock = isProducing(project) ? 'The Director is producing this video right now.' : null;
-
-  useEffect(() => { if (server !== base) { setBase(server); if (!dirty) setDraft(relayout(cloneTl(server))); } }, [server, base, dirty]);
+  const lock = isProducing(project) ? PRODUCING_REASON : null;
 
   const onFrame = (t: number) => { if (playheadRef.current) playheadRef.current.style.transform = `translateX(${t * pps}px)`; };
   const { videoRef, stillRef, api: pv } = usePreview(project.id, draft, onFrame);
   useEffect(() => { onFrame(pv.time); }, [pps]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const patchTl = (fn: (t: Timeline) => void) => { setDraft((d) => { const n = cloneTl(d); fn(n); return relayout(n); }); setDirty(true); };
-  const move = (id: string, dir: -1 | 1) => patchTl((t) => { const v = t.tracks.video; const i = v.findIndex((c) => c.id === id); const j = i + dir; if (j < 0 || j >= v.length) return; [v[i], v[j]] = [v[j], v[i]]; v.forEach((c) => { c.userEdited = true; }); });
-  const save = () => run('save', async () => { const r = await api.put<Timeline>(`/api/projects/${project.id}/timeline`, draft); setDraft(relayout(cloneTl(r))); setBase(r); setDirty(false); await reload(); }, 'Timeline saved. Render to see it.');
-  const revert = () => { setDraft(relayout(cloneTl(server))); setDirty(false); };
-  const reassemble = () => run('asm', async () => { await api.post(`/api/projects/${project.id}/assemble`, {}); setDirty(false); await reload(); }, 'Reassembled from the scenes');
-
+  const move = (id: string, dir: -1 | 1) => edit((t) => { const v = t.tracks.video; const i = v.findIndex((c) => c.id === id); const j = i + dir; if (j < 0 || j >= v.length) return; [v[i], v[j]] = [v[j], v[i]]; v.forEach((c) => { c.userEdited = true; }); });
+  const addText = () => { const t = newText(Math.round(pv.time * 10) / 10); edit((d) => { d.tracks.text.push(t); }); setSel({ kind: 'text', id: t.id }); };
   const total = Math.max(1, draft.duration);
   const width = total * pps;
-  const sceneImg = (sid: string) => { const s = project.plan?.scenes.find((x) => x.id === sid); return s?.image ? mediaUrl(project.id, s.image.path) : ''; };
-  const sceneNo = (sid: string) => project.plan?.scenes.find((x) => x.id === sid)?.index ?? '';
+  const scene = (sid?: string | null) => project.plan?.scenes.find((x) => x.id === sid);
+  const picture = (sid: string) => { const s = scene(sid); const p = s?.motion?.poster || s?.image?.path; return p ? mediaUrl(project.id, p) : ''; };
+  const no = (sid?: string | null) => scene(sid)?.index ?? '';
   const ticks = useMemo(() => { const step = pps < 30 ? 5 : pps < 70 ? 2 : 1; return Array.from({ length: Math.floor(total / step) + 1 }, (_, i) => i * step); }, [total, pps]);
 
   const seekFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = e.currentTarget; const r = el.getBoundingClientRect();
+    const r = e.currentTarget.getBoundingClientRect();
     const go = (x: number) => pv.seek(Math.max(0, Math.min(total, (x - r.left) / pps)));
     go(e.clientX);
     const mv = (ev: PointerEvent) => go(ev.clientX);
@@ -130,52 +121,48 @@ function Editor({ project, reload }: TabProps & { project: Project }) {
   };
   const latest = project.renders[0];
   const S = draft.settings;
-  const setS = (p: Partial<typeof S>) => patchTl((t) => { Object.assign(t.settings, p); });
-  const pick = (kind: NonNullable<Sel>['kind'], id: string) => (e: React.MouseEvent | React.KeyboardEvent) => { e.stopPropagation(); setSel({ kind, id }); };
-  const keyPick = (kind: NonNullable<Sel>['kind'], id: string) => (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel({ kind, id }); } };
-  const clipStyle = (start: number, dur: number): CSSProperties => ({ left: start * pps, width: Math.max(4, dur * pps) });
+  const setS = (p: Partial<typeof S>) => edit((t) => { Object.assign(t.settings, p); });
+  /** Shared behaviour of every block on the timeline. */
+  const block = (kind: Lane, id: string, label: string, start: number, dur: number, off = false) => ({
+    role: 'button', tabIndex: 0, 'aria-label': label, className: `clip-blk k-${kind === 'captions' ? 'caption' : kind} ${off ? 'muted' : ''} ${sel?.id === id ? 'sel' : ''}`,
+    style: { left: start * pps, width: Math.max(4, dur * pps) } as CSSProperties,
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); setSel({ kind, id }); },
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel({ kind, id }); } },
+  });
 
   return (
     <div className="tl">
+      {project.timeline?.outdated && <Notice tone="warn" title="The scenes changed" action={<Button small icon="refresh" busy={busy === 'build'} reason={lock} onClick={() => void rebuild()}>Update</Button>}>Update the timeline to include the changes. Your edits of the other scenes are kept.</Notice>}
       <div className="tl-top">
         <div className="tl-preview">
-          <Seg label="Preview source" value={mode} onChange={(m) => { if (m === 'render') pv.pause(); setMode(m); }} options={[{ id: 'timeline', label: 'Timeline (approximate)' }, { id: 'render', label: 'Latest render', disabled: !latest, reason: latest ? undefined : 'Render the video first.' }]} />
-          <div style={mode === 'timeline' ? undefined : { display: 'none' }}><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} duration={total} /></div>
+          <Seg label="Preview" value={mode} onChange={(m) => { if (m === 'render') pv.pause(); setMode(m); }} options={[{ id: 'timeline', label: 'Live preview' }, { id: 'render', label: 'Last export', disabled: !latest, reason: latest ? undefined : 'Nothing exported yet.' }]} />
+          <div style={mode === 'timeline' ? undefined : { display: 'none' }}><PreviewPlayer videoRef={videoRef} stillRef={stillRef} api={pv} tl={draft} /></div>
           {mode === 'render' && latest && <video className="render-video" src={mediaUrl(project.id, latest.path)} controls playsInline />}
-          <p className="muted small">{mode === 'timeline' ? 'Approximate preview: no transitions, colour grade, captions or music ducking. Render for the exact result.' : `Render ${latest?.id}: the exact encoded file.`}</p>
+          {mode === 'timeline' && <p className="muted small">Transitions, colours and the final sound mix are only in the export.</p>}
         </div>
         <div className="tl-side">
           <div className="row wrap tight">
-            <Button variant="primary" small icon="save" disabled={!dirty} busy={busy === 'save'} reason={lock} onClick={() => void save()}>Save timeline</Button>
-            <Button small disabled={!dirty} onClick={revert}>Revert edits</Button>
-            <Button small icon="refresh" busy={busy === 'asm'} reason={lock} onClick={() => void reassemble()}>Reassemble from scenes</Button>
-            {dirty && <Chip tone="warn">Unsaved edits</Chip>}
+            <Button variant="primary" small icon="save" disabled={!dirty} busy={busy === 'save'} reason={lock} onClick={() => void save()}>Save</Button>
+            <Button small disabled={!dirty} onClick={revert}>Undo all</Button>
+            <Button small icon="text" onClick={addText}>Add text</Button>
+            {dirty && <Chip tone="warn">Not saved yet</Chip>}
           </div>
-          <div className="card inner">
-            {sel ? <Inspector tl={draft} sel={sel} project={project} patch={patchTl} move={move} /> : <p className="muted">Select a clip in the timeline to edit it: trim, speed, transitions, grade, levels or caption words.</p>}
-          </div>
-          <details className="card inner" open>
-            <summary>Project-wide look</summary>
+          <div className="card inner">{sel ? <Inspector tl={draft} sel={sel} project={project} patch={edit} move={move} clear={() => setSel(null)} /> : <p className="muted">Choose a block on the timeline to change it.</p>}</div>
+          <details className="card inner"><summary>Whole video</summary>
             <div className="form-grid tight">
-              <Field label="Colour grade"><select value={S.grade} onChange={(e) => setS({ grade: e.target.value })}>{[...(options?.grades || []), 'none'].map((g) => <option key={g} value={g}>{title(g)}</option>)}</select></Field>
+              <Field label="Colours"><select value={S.grade} onChange={(e) => setS({ grade: e.target.value })}>{[...(options?.grades || []), 'none'].map((g) => <option key={g} value={g}>{title(g)}</option>)}</select></Field>
               <Field label={`Film grain: ${S.grain}`}><input type="range" min={0} max={30} step={1} value={S.grain} onChange={(e) => setS({ grain: Number(e.target.value) })} /></Field>
-              <Field label="Captions"><Switch checked={S.captions} onChange={(v) => setS({ captions: v })} label="Burn in captions" /></Field>
-              {S.captions && <Field label="Caption style"><select value={S.captionStyle} onChange={(e) => setS({ captionStyle: e.target.value })}>{Object.keys(options?.captionStyles || {}).map((k) => <option key={k}>{k}</option>)}</select></Field>}
-              {S.captions && <Field label="Accent colour"><input type="color" value={S.captionAccent} onChange={(e) => setS({ captionAccent: e.target.value })} aria-label="Caption accent colour" /></Field>}
             </div>
-            <p className="muted small">Levels and loudness are in the Audio tab.</p>
+            <CaptionStyle s={S} set={setS} />
           </details>
         </div>
       </div>
 
-      <div className="row between wrap tight tl-tools">
-        <strong>Timeline · {fmtTime(total)}</strong>
-        <Field label={`Zoom`}><input type="range" min={20} max={160} value={pps} onChange={(e) => setPps(Number(e.target.value))} aria-label="Timeline zoom" /></Field>
-      </div>
-      <div className="tl-scroll" ref={scrollRef} onClick={() => setSel(null)}>
+      <div className="row between wrap tight tl-tools"><strong>{fmtTime(total)}</strong><label className="row tight zoom"><span className="muted small">Zoom</span><input type="range" min={16} max={160} value={pps} onChange={(e) => setPps(Number(e.target.value))} /></label></div>
+      <div className="tl-scroll" onClick={() => setSel(null)}>
         <div className="tl-inner" style={{ width: LABEL_W + width + 24 }}>
           <div className="tl-ruler" style={{ paddingLeft: LABEL_W }}>
-            <div className="tl-ruler-track" style={{ width }} onPointerDown={seekFromPointer} role="slider" aria-label="Playhead position" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(pv.time)} tabIndex={0}
+            <div className="tl-ruler-track" style={{ width }} onPointerDown={seekFromPointer} role="slider" aria-label="Position" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(pv.time)} tabIndex={0}
               onKeyDown={(e) => { if (e.key === 'ArrowRight') pv.seek(pv.time + 0.5); if (e.key === 'ArrowLeft') pv.seek(pv.time - 0.5); }}>
               {ticks.map((t) => <span key={t} className="tick" style={{ left: t * pps }}>{t}s</span>)}
             </div>
@@ -184,36 +171,23 @@ function Editor({ project, reload }: TabProps & { project: Project }) {
             <div key={kind} className={`tl-lane k-${kind}`}>
               <div className="tl-label">{label}</div>
               <div className="tl-track" style={{ width }}>
-                {kind === 'video' && draft.tracks.video.map((c) => (
-                  <div key={c.id} role="button" tabIndex={0} aria-label={`Scene ${sceneNo(c.sceneId)} video clip`} className={`clip-blk k-video ${sel?.id === c.id ? 'sel' : ''}`} style={{ ...clipStyle(c.start, c.duration), backgroundImage: sceneImg(c.sceneId) ? `url(${sceneImg(c.sceneId)})` : undefined }} onClick={pick('video', c.id)} onKeyDown={keyPick('video', c.id)}>
-                    <span className="lbl">S{sceneNo(c.sceneId)}{c.speed !== 1 ? ` · ${c.speed}×` : ''}</span>
-                    {c.effectiveTransition ? <span className="trans" style={{ width: c.effectiveTransition * pps }} title={`${c.transitionIn?.type} ${c.effectiveTransition.toFixed(2)} s`} /> : null}
-                  </div>
-                ))}
-                {kind === 'voice' && draft.tracks.voice.map((c) => (
-                  <div key={c.id} role="button" tabIndex={0} aria-label={`Scene ${sceneNo(c.sceneId || '')} voice`} className={`clip-blk k-voice ${c.muted ? 'muted' : ''} ${sel?.id === c.id ? 'sel' : ''}`} style={clipStyle(c.start, c.duration)} onClick={pick('voice', c.id)} onKeyDown={keyPick('voice', c.id)}>
-                    <Wave url={mediaUrl(project.id, c.src)} widthPx={c.duration * pps} trimIn={c.trimIn} dur={c.duration} tone="#7fd1c4" /><span className="lbl">Voice {sceneNo(c.sceneId || '')}</span>
-                  </div>
-                ))}
-                {kind === 'sfx' && draft.tracks.sfx.map((c) => (
-                  <div key={c.id} role="button" tabIndex={0} aria-label={`${c.name} effect`} className={`clip-blk k-sfx ${c.muted ? 'muted' : ''} ${sel?.id === c.id ? 'sel' : ''}`} style={clipStyle(c.start, c.duration)} onClick={pick('sfx', c.id)} onKeyDown={keyPick('sfx', c.id)}>
-                    <Wave url={mediaUrl(project.id, c.src)} widthPx={c.duration * pps} trimIn={c.trimIn} dur={c.duration} tone="#d6b36a" /><span className="lbl">{title(c.name || 'fx')}</span>
-                  </div>
+                {kind === 'video' && draft.tracks.video.map((c) => {
+                  const b = block('video', c.id, `Scene ${no(c.sceneId)}`, c.start, c.duration);
+                  return <div key={c.id} {...b} style={{ ...b.style, backgroundImage: picture(c.sceneId) ? `url(${picture(c.sceneId)})` : undefined }}><span className="lbl">{no(c.sceneId)}{c.speed !== 1 ? ` at ${c.speed}x` : ''}</span>{c.effectiveTransition ? <span className="trans" style={{ width: c.effectiveTransition * pps }} title={title(c.transitionIn?.type || '')} /> : null}</div>;
+                })}
+                {(kind === 'voice' || kind === 'sfx') && draft.tracks[kind].map((c) => (
+                  <div key={c.id} {...block(kind, c.id, kind === 'voice' ? `Voice of scene ${no(c.sceneId)}` : title(c.name || 'Effect'), c.start, c.duration, c.muted || (kind === 'sfx' && !S.sfx))}>
+                    <Wave url={mediaUrl(project.id, c.src)} widthPx={c.duration * pps} trimIn={c.trimIn} dur={c.duration} tone={kind === 'voice' ? '#7fd1c4' : '#d6b36a'} /><span className="lbl">{kind === 'voice' ? `Voice ${no(c.sceneId)}` : title(c.name || '')}</span></div>
                 ))}
                 {kind === 'music' && draft.tracks.music.map((c) => (
-                  <div key={c.id} role="button" tabIndex={0} aria-label="Music bed" className={`clip-blk k-music ${c.muted || !S.music ? 'muted' : ''} ${sel?.id === c.id ? 'sel' : ''}`} style={clipStyle(0, total)} onClick={pick('music', c.id)} onKeyDown={keyPick('music', c.id)}>
-                    <Wave url={mediaUrl(project.id, c.src)} widthPx={total * pps} trimIn={c.trimIn} dur={total} tone="#8aa4d6" /><span className="lbl">Music</span>
-                  </div>
+                  <div key={c.id} {...block('music', c.id, 'Music', 0, total, c.muted || !S.music)}><Wave url={mediaUrl(project.id, c.src)} widthPx={total * pps} trimIn={c.trimIn} dur={total} tone="#8aa4d6" /><span className="lbl">Music</span></div>
                 ))}
                 {kind === 'captions' && draft.tracks.captions.map((c) => {
-                  const a = c.words[0]?.start ?? 0; const b = c.words[c.words.length - 1]?.end ?? 0;
-                  return (
-                    <div key={c.id} role="button" tabIndex={0} aria-label={`Scene ${sceneNo(c.sceneId)} captions`} className={`clip-blk k-caption ${!c.enabled || !S.captions ? 'muted' : ''} ${sel?.id === c.id ? 'sel' : ''}`} style={clipStyle(c.start + a, b - a)} onClick={pick('captions', c.id)} onKeyDown={keyPick('captions', c.id)}>
-                      <span className="lbl">{c.words.map((w) => w.w).join(' ')}</span>
-                    </div>
-                  );
+                  const a = c.words[0]?.start ?? 0; const z = c.words[c.words.length - 1]?.end ?? 0;
+                  return <div key={c.id} {...block('captions', c.id, `Captions of scene ${no(c.sceneId)}`, c.start + a + (c.shift || 0), z - a, !c.enabled || !S.captions)}><span className="lbl">{captionText(c)}</span></div>;
                 })}
-                {!draft.tracks[kind].length && <span className="lane-empty">{kind === 'video' ? 'No clips' : 'Nothing on this track'}</span>}
+                {kind === 'text' && draft.tracks.text.map((c) => <div key={c.id} {...block('text', c.id, `Text: ${c.text}`, c.start, Math.min(c.duration, total - c.start))}><span className="lbl">{c.text}</span></div>)}
+                {!draft.tracks[kind].length && <span className="lane-empty">{kind === 'text' ? 'No text' : kind === 'captions' ? 'No captions' : 'Nothing here'}</span>}
               </div>
             </div>
           ))}
@@ -224,21 +198,17 @@ function Editor({ project, reload }: TabProps & { project: Project }) {
   );
 }
 
-export default function TimelineTab(props: TabProps) {
-  const { project, reload } = props;
+/** Shown while there is no timeline: it can be built as soon as every scene has something to show. */
+export function NoTimeline({ project, reload }: TabProps) {
   const { busy, run } = useAction();
-  const missing = project.plan!.scenes.filter((s) => !s.image && !s.motion).map((s) => s.index);
-  if (!project.timeline) {
-    return (
-      <Empty title="The timeline has not been assembled yet" action={<Button variant="primary" icon="film" busy={busy === 'asm'} reason={firstReason(missing.length ? `Scenes ${missing.join(', ')} have no picture yet.` : null)} onClick={() => void run('asm', async () => { await api.post(`/api/projects/${project.id}/assemble`, {}); await reload(); }, 'Timeline assembled')}>Assemble from scenes</Button>}>
-        The timeline is built from the scenes once they have pictures. Then you can trim, reorder, change speed and transitions, grade, adjust levels and edit captions.
-      </Empty>
-    );
-  }
+  const missing = withoutPicture(project);
   return (
-    <div className="stack gap">
-      <Notice tone="info">Real multi-track timeline: edits are saved to the project and used by the renderer. Click a clip to edit it; drag the ruler to move the playhead.</Notice>
-      <Editor {...props} project={project} />
-    </div>
+    <Empty title="The timeline is not built yet" action={<Button variant="primary" icon="film" busy={busy === 'asm'} reason={firstReason(isProducing(project) && PRODUCING_REASON, missing.length > 0 && `${listed(missing)} no clip yet.`)} onClick={() => void run('asm', async () => { await api.post(`/api/projects/${project.id}/assemble`, {}); await reload(); })}>Build the timeline</Button>}>
+      {missing.length ? `${listed(missing)} no clip yet. When every scene has one, they are put in order here and you can trim, reorder and add transitions, text and captions.` : 'Every scene has a clip. Put them in order to edit them.'}
+    </Empty>
   );
+}
+
+export default function TimelineTab(props: TabProps) {
+  return props.project.timeline ? <Editor key={props.project.id} {...props} /> : <NoTimeline {...props} />;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AudioClip, Timeline } from '../types';
+import type { Timeline } from '../types';
 
 /** Same arithmetic as studio/lib/timeline.mjs relayout(), so edits redraw instantly before saving. */
 export function relayout(tl: Timeline): Timeline {
@@ -17,9 +17,40 @@ export function relayout(tl: Timeline): Timeline {
   for (const tr of ['voice', 'sfx'] as const) for (const c of tl.tracks[tr]) { const vc = clipOf(c.sceneId); if (vc) c.start = vc.start + (c.offset || 0); }
   for (const c of tl.tracks.captions) { const vc = clipOf(c.sceneId); if (vc) c.start = vc.start + (c.offset || 0); }
   for (const c of tl.tracks.music) c.duration = t;
+  for (const c of tl.tracks.text) { const vc = c.sceneId ? clipOf(c.sceneId) : undefined; c.start = vc ? vc.start + (c.offset || 0) : Math.min(c.offset || 0, Math.max(0, t - 0.3)); }
   return tl;
 }
-export const cloneTl = (tl: Timeline): Timeline => JSON.parse(JSON.stringify(tl)) as Timeline;
+export const cloneTl = (tl: Timeline): Timeline => { const c = JSON.parse(JSON.stringify(tl)) as Timeline; c.tracks.text ||= []; return c; };
+
+type Word = { w: string; start: number; end: number };
+/** Same rule as the caption maker: up to 4 words or 22 characters at a time, never across the end of a sentence. */
+export function chunkWords(words: Word[], max = 4, chars = 22): Word[][] {
+  const out: Word[][] = []; let cur: Word[] = [];
+  const len = () => cur.reduce((n, w) => n + w.w.length + 1, 0);
+  for (const w of words) {
+    if (cur.length && (cur.length >= max || len() + w.w.length > chars)) { out.push(cur); cur = []; }
+    cur.push(w);
+    if (/[.!?…]$/.test(w.w)) { out.push(cur); cur = []; }
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+/** The caption on screen at time t: its words and which one is being said. */
+export function captionAt(tl: Timeline, t: number): { words: string[]; active: number } | null {
+  if (!tl.settings.captions) return null;
+  for (const c of tl.tracks.captions) {
+    if (!c.enabled || !c.words.length) continue;
+    const local = t - c.start;
+    if (local < c.words[0].start - 0.05 || local > c.words[c.words.length - 1].end + 0.2) continue;
+    for (const chunk of chunkWords(c.words)) {
+      if (local < chunk[0].start || local >= Math.max(chunk[chunk.length - 1].end, chunk[0].start + 0.2)) continue;
+      let active = 0; chunk.forEach((w, i) => { if (local >= w.start) active = i; });
+      return { words: chunk.map((w) => w.w), active };
+    }
+  }
+  return null;
+}
 
 // ------------------------------------------------------------------------------------------------ waveforms
 const PEAKS_PER_SEC = 50;
@@ -56,4 +87,4 @@ export function usePeaks(url: string | null): Float32Array | null {
   return peaks;
 }
 export { PEAKS_PER_SEC };
-export type { AudioClip };
+
