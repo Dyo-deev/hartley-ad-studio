@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { CAMERA_MOVES, GRADES, MODES, MUSIC_STYLES, SFX_NAMES, SHOTS, TIMES, WEATHER, describeVoice, getMode, sceneCountFor } from './modes.mjs';
-import { KINDS, against, describe, describeAll, looks, mistaken, mouthOf, person, withoutNames } from './people.mjs';
+import { KINDS, MOST_CHARACTERS, against, describe, describeAll, looks, mistaken, mouthOf, person, withoutNames } from './people.mjs';
 import { CAMERA_PHRASES, VIDEO_QUALITIES, VIDEO_STYLES, VISUAL_PLANS } from './video-specs.mjs';
 
 export const VOICE_FAMILIES = {
@@ -24,26 +24,28 @@ export const LANGUAGE_NAMES = { 'en-us': 'English (US)', 'en-gb': 'English (UK)'
 const clean = (s, max = 400) => String(s ?? '').replace(/\s+/g, ' ').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max);
 const seedFrom = (...parts) => parseInt(createHash('sha1').update(parts.join('|')).digest('hex').slice(0, 7), 16);
 const words = (s) => clean(s, 3000).split(' ').filter(Boolean);
+const NO_SPACES = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/g; // Japanese and Chinese: two characters take about as long to say as one word
+const count = (s) => { const t = clean(s, 3000); return Math.ceil((t.match(NO_SPACES) || []).length / 2) + t.replace(NO_SPACES, ' ').split(' ').filter((w) => /[\p{L}\p{N}]/u.test(w)).length; };
 const sentencesOf = (s) => (clean(s, 3000).match(/[^.!?…。！？]+[.!?…。！？]*["'”’»)]*\s*/g) || []).map((x) => x.trim()).filter(Boolean);
 
 /** About `most` words, but never half a sentence: a voice that stops in the middle sounds broken. */
 export function wholeSentences(text, most) {
-  if (words(text).length <= most) return clean(text, 3000);
+  if (count(text) <= most) return clean(text, 3000);
   let out = '';
-  for (const s of sentencesOf(text)) { if (out && words(`${out} ${s}`).length > most) break; out = `${out} ${s}`.trim(); }
-  if (words(out).length <= most * 1.45) return out;
+  for (const s of sentencesOf(text)) { if (out && count(`${out} ${s}`) > most) break; out = `${out} ${s}`.trim(); }
+  if (count(out) <= most * 1.45 || words(out).length < most) return out;
   const cut = words(out).slice(0, Math.round(most * 1.45)).join(' '); const at = cut.search(/[,;:–—][^,;:–—]*$/); // one very long sentence ends at a comma
   return `${(at > cut.length * 0.4 ? cut.slice(0, at) : cut).replace(/[\s,;:–—-]+$/, '')}.`;
 }
 
 /** The author's own words, divided over at most n scenes at the ends of sentences, as evenly as possible. Nothing is left out. */
 export function shareOut(script, n) {
-  const all = sentencesOf(script); const parts = []; let left = words(script).length;
+  const all = sentencesOf(script); const parts = []; let left = count(script);
   for (let k = Math.min(n, all.length); k > 0; k--) {
     const share = left / k; let part = '';
-    while (all.length > k - 1 && (!part || words(`${part} ${all[0]}`).length <= share * 1.15)) part = `${part} ${all.shift()}`.trim();
+    while (all.length > k - 1 && (!part || count(`${part} ${all[0]}`) <= share * 1.15)) part = `${part} ${all.shift()}`.trim();
     if (k === 1) part = [part, ...all.splice(0)].join(' ').trim();
-    parts.push(part); left -= words(part).length;
+    parts.push(part); left -= count(part);
   }
   return parts;
 }
@@ -54,21 +56,27 @@ const FIRST_PERSON = {
   it: /(^|[^\p{L}])(io|mi|mio|mia|miei|mie|noi|nostr[oaie])(?=[^\p{L}]|$)/iu, pt: /(^|[^\p{L}])(eu|meus?|minhas?|me|nós|noss[oa]s?)(?=[^\p{L}]|$)/iu, hi: /मैं|मेर[ाीे]|हम/, ja: /私|僕|俺|わたし/, cm: /我/,
 };
 
+const NARRATOR = /^(?:narrator|narration|voice[\s-]?over|v\.?o\.?)$/i;
+const NO_NAME = /^(?:remember|note|tip|hint|warning|caution|fact|question|answer|reason|result|step|rule|lesson|moral|example|spoiler|conclusion|p\.?s\.?|first|second|third|next|finally|today|so|and|but|because)\b/i;
+
 /**
  * The author's own words, scene by scene. A line such as "Rosa: Is it ready?" is spoken by that person, and the reply of
- * somebody else shares the scene. Everything else is told by the narrator. Names count when the video has speaking people or
- * the author described somebody with that name, so that "Remember: never open it" is not taken for a person.
+ * somebody else shares the scene. Everything else, and a line marked "Narrator:", is told by the narrator. Names count when
+ * the video has speaking people or the author described somebody with that name, so that "Remember: never open it" is not
+ * taken for a person.
  */
 export function scriptScenes(brief, mode) {
   const known = (brief.characters || []).map((c) => c.name.toLowerCase());
   const rows = String(brief.script || '').split('\n').map((row) => clean(row, 3000)).filter(Boolean).map((row) => {
-    const m = /^([\p{L}][\p{L}\p{M} .'’-]{0,38}?)\s*[:：]\s*(\S.*)$/u.exec(row);
-    return m && (brief.dialogue || known.includes(m[1].toLowerCase())) ? { speaker: clean(m[1], 40), line: m[2] } : { told: row };
+    const m = /^([\p{L}][\p{L}\p{M} .'’-]{0,38}?)\s*[:：]\s*(\S.*)$/u.exec(row); const name = clean(m?.[1], 40);
+    if (NARRATOR.test(name)) return { told: m[2] };
+    const speaks = known.includes(name.toLowerCase()) || (brief.dialogue && name.split(' ').length <= 3 && !NO_NAME.test(name));
+    return m && speaks ? { speaker: name, line: m[2] } : { told: row };
   });
-  const each = Math.max(sceneSeconds(brief, mode) * 2.8, rows.reduce((a, r) => a + words(r.told || r.line).length, 0) / 18); // words per scene
+  const each = Math.max(sceneSeconds(brief, mode) * 2.8, rows.reduce((a, r) => a + count(r.told || r.line), 0) / 18); // words per scene
   const out = [];
   let told = '';
-  const flush = () => { if (told) out.push(...shareOut(told, Math.max(1, Math.round(words(told).length / each))).map((narration) => ({ narration, lines: [] }))); told = ''; };
+  const flush = () => { if (told) out.push(...shareOut(told, Math.max(1, Math.round(count(told) / each))).map((narration) => ({ narration, lines: [] }))); told = ''; };
   for (const r of rows) {
     if (r.told) { told = `${told} ${r.told}`.trim(); continue; }
     flush();
@@ -79,6 +87,7 @@ export function scriptScenes(brief, mode) {
   return out;
 }
 const namesIn = (scene) => [...new Map(scene.lines.map((l) => [l.speaker.toLowerCase(), l.speaker])).values()];
+const speakersOf = (own) => [...new Map(own.flatMap(namesIn).map((name) => [name.toLowerCase(), name])).values()];
 
 /** The narrator who fits the story: when it is told in the first person, that is the voice of its main character. */
 export function fittingVoice(brief, plan) {
@@ -95,19 +104,21 @@ export function makeBrief(input = {}) {
   const idea = clean(input.idea, 1200);
   if (idea.length < 3) throw new Error('Write your idea first (at least a few words).');
   const script = String(input.script ?? '').replace(/[^\S\n]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim().slice(0, 3000); // line breaks separate speakers
-  const durationSec = Math.max(5, Math.min(90, script ? Math.round(words(script).length / 2.4) : Number(input.durationSec) || 20)); // own words decide the length
+  const durationSec = Math.max(5, Math.min(90, script ? Math.round(count(script) / 2.4) : Number(input.durationSec) || 20)); // own words decide the length
   const pick = (v, set, d) => (v in set ? v : d);
+  const characters = Array.isArray(input.characters) ? input.characters.slice(0, MOST_CHARACTERS).map(person) : []; const dialogue = !!input.dialogue || !!input.conversation;
+  if (script && speakersOf(scriptScenes({ script, characters, dialogue }, mode)).length > MOST_CHARACTERS) throw new Error(`At most ${MOST_CHARACTERS} people can speak in one video.`);
   const narrator = input.voice && describeVoice(input.voice).lang === language ? input.voice : VOICE_FAMILIES[language].female[0];
   return {
     idea, mode: mode.id, language, durationSec, voice: narrator, speed: Math.max(0.7, Math.min(1.3, Number(input.speed) || 1)),
     script, style: clean(input.style, 200), captions: input.captions !== false,
     captionStyle: ['word-pop', 'karaoke', 'classic'].includes(input.captionStyle) ? input.captionStyle : 'word-pop',
-    characters: Array.isArray(input.characters) ? input.characters.slice(0, 3).map(person) : [],
+    characters,
     music: input.music === false ? false : (MUSIC_STYLES.includes(input.music) ? input.music : null),
     sfx: input.sfx !== false,
     visuals: pick(input.visuals, VISUAL_PLANS, 'ai-video'), look: pick(input.look, VIDEO_STYLES, 'cinematic'), videoQuality: pick(input.videoQuality, VIDEO_QUALITIES, 'standard'),
     quality: ['draft', 'standard', 'high'].includes(input.quality) ? input.quality : 'standard', pace: input.pace === 'natural' ? 'natural' : 'economy', smooth: input.smooth !== false, upscale: !!input.upscale,
-    dialogue: !!input.dialogue || !!input.conversation, conversation: !!input.conversation, voiceAuto: input.voiceAuto ?? !input.voice, // the narrator's voice may follow the story
+    dialogue, conversation: !!input.conversation, voiceAuto: input.voiceAuto ?? !input.voice, // the narrator's voice may follow the story
     seed: Number.isFinite(Number(input.seed)) ? Number(input.seed) : seedFrom(idea, Date.now()),
   };
 }
@@ -152,12 +163,12 @@ const sceneSchema = (talk) => {
 
 function schemaFor(n, brief, mode) {
   const str = { type: 'string' };
-  const talk = speaking(brief, mode, n);
+  const talk = speaking(brief, mode, n); const cast = brief.script ? speakersOf(scriptScenes(brief, mode)).length : 0;
   return {
     type: 'object',
     properties: {
       title: str, logline: str,
-      characters: { type: 'array', minItems: Math.max(...talk), maxItems: 3, items: { type: 'object', properties: { name: str, kind: { enum: KINDS }, role: str, gender: { enum: ['female', 'male'] }, age: { type: 'integer', minimum: 1, maximum: 99 }, appearance: str, wardrobe: str }, required: ['name', 'kind', 'role', 'gender', 'age', 'appearance', 'wardrobe'] } },
+      characters: { type: 'array', minItems: Math.max(...talk, cast), maxItems: Math.max(3, cast), items: { type: 'object', properties: { name: str, kind: { enum: KINDS }, role: str, gender: { enum: ['female', 'male'] }, age: { type: 'integer', minimum: 1, maximum: 99 }, appearance: str, wardrobe: str }, required: ['name', 'kind', 'role', 'gender', 'age', 'appearance', 'wardrobe'] } },
       locations: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { name: str, description: str, lighting: str, timeOfDay: { enum: TIMES }, weather: { enum: WEATHER } }, required: ['name', 'description', 'lighting', 'timeOfDay', 'weather'] } },
       music: { enum: MUSIC_STYLES },
       scenes: talk.some(Boolean) ? { type: 'array', prefixItems: talk.map(sceneSchema) } : { type: 'array', minItems: n, maxItems: n, items: sceneSchema(0) },
@@ -173,10 +184,17 @@ export function scenesFor(brief, mode) {
   return brief.script ? scriptScenes(brief, mode).length : n;
 }
 
+/** What is known before the video is written: its scenes, how long they last and who speaks. */
+export function outline(brief) {
+  const mode = getMode(brief.mode); const own = brief.script ? scriptScenes(brief, mode) : []; const n = scenesFor(brief, mode); const usual = brief.durationSec / n;
+  const scenes = speaking(brief, mode, n).map((talks, i) => ({ talks, seconds: own[i] ? count(own[i].narration || own[i].lines.map((l) => l.line).join(' ')) / 2.6 + 0.6 : talks === 2 ? Math.max(usual, 5) : usual }));
+  return { scenes: assignVisuals(scenes.map((s) => ({ ...s, characterIds: s.talks ? ['?'] : [] })), brief.visuals).map(({ characterIds, ...s }) => s), speakers: speakersOf(own), narrated: !own.length || own.some((s) => s.narration) };
+}
+
 function llmMessages(brief, mode, n) {
   const talk = speaking(brief, mode, n); const most = Math.max(...talk);
   const talking = talk.map((k, i) => (k ? i + 1 : 0)).filter(Boolean).join(', ');
-  const own = brief.script ? scriptScenes(brief, mode) : []; const cast = [...new Set(own.flatMap(namesIn))];
+  const own = brief.script ? scriptScenes(brief, mode) : []; const cast = speakersOf(own);
   const maxWords = Math.round(sceneSeconds(brief, mode) * 2.5);
   const system = [
     `You are the director and screenwriter of a vertical short video for TikTok. Output only JSON that follows the schema.`,
@@ -191,7 +209,7 @@ function llmMessages(brief, mode, n) {
       : most
       ? `- Scenes ${talking} are talking scenes: one character talks straight to the viewer. 'line' is what they say, in the first person, at most ${maxWords} words. 'visual' shows them from the front, close to the camera, face clearly visible, in a fitting place. 'action' is only a small gesture, e.g. "He nods slowly and smiles"; they never walk or turn away. The other scenes show what they talk about, and 'narration' is the same person's voice going on in the first person.`
       : `- All speech is voice-over. Never describe anyone speaking or moving their lips; show actions, reactions, hands, objects and places instead.`,
-    `- characters: invent at most 3 recurring people or animals only if the story needs them. 'kind' says which of the two they are, 'age' is in years, 'role' is what they are, e.g. "baker" or "dog". Give each a fixed 'appearance' (hair, face traits, build, for an animal breed and colour; at most 18 words) and 'wardrobe' (at most 12 words) that never change between scenes. They must be fictional, never real or famous people. For scenes with no person leave 'characters' empty.`,
+    `- characters: invent at most ${Math.max(3, cast.length)} recurring people or animals only if the story needs them. 'kind' says which of the two they are, 'age' is in years, 'role' is what they are, e.g. "baker" or "dog". Give each a fixed 'appearance' (hair, face traits, build, for an animal breed and colour; at most 18 words) and 'wardrobe' (at most 12 words) that never change between scenes. They must be fictional, never real or famous people. For scenes with no person leave 'characters' empty.`,
     `- locations: 1 to 3 places. Each scene's 'location' must repeat a location name exactly. Keep time of day and weather consistent for the same place.`,
     `- shot, camera and sfx must come from the allowed values. Vary shots from scene to scene. Use sfx sparingly (0-2 per scene) and only when the sound would really be heard.`,
     `- Realistic, grounded imagery suitable for photorealistic photographs. Nothing gory, sexual, hateful or illegal.`,
@@ -250,14 +268,25 @@ function whoSays(lines, pair, byName) {
   return lines.map((l, i) => ({ characterId: clear ? ids[i] : pair[i % pair.length]?.id, line: l.line }));
 }
 
+const byName = (list, name) => { // the small model also writes "Elias" for "Elias Thorne", or "the pier" for "Old pier"
+  const plain = (t) => clean(t, 80).toLowerCase().replace(/^(?:the|an?)\s+/, ''); const want = plain(name);
+  const near = want ? list.filter((x) => ` ${plain(x.name)} `.includes(` ${want} `) || ` ${want} `.includes(` ${plain(x.name)} `)) : [];
+  return list.find((x) => plain(x.name) === want) || (near.length === 1 ? near[0] : undefined);
+};
+
 export function normalizePlan(raw, brief, planner) {
   const mode = getMode(brief.mode);
+  const script = brief.script ? scriptScenes(brief, mode) : null; // the author's words stay exactly as written, whatever the model did with them
   const sameName = (a, b) => clean(a, 40).toLowerCase() === clean(b, 40).toLowerCase();
   const own = (c) => brief.characters.find((k) => k.name && sameName(k.name, c.name)); // what the author wrote about somebody is final
   const invented = (raw.characters || []).map((c) => (mistaken(c) ? { ...c, kind: 'person' } : c));
   const cast = [...invented.map((c) => { const k = own(c); return k ? { ...c, ...k, role: k.role || c.role, wardrobe: k.wardrobe || c.wardrobe, appearance: k.appearance || c.appearance, age: k.age ?? c.age } : c; }),
     ...brief.characters.filter((k) => k.name && !invented.some((c) => sameName(k.name, c.name)))];
-  const characters = cast.slice(0, 3).map((x, i) => {
+  const speakers = speakersOf(script || []);
+  for (const name of speakers) if (!byName(cast, name)) cast.push({ name, gender: cast.at(-1)?.gender === 'female' ? 'male' : 'female' }); // forgotten by the model; two people get different voices
+  const heard = new Set(speakers.map((name) => byName(cast, name)));
+  cast.sort((x, y) => heard.has(y) - heard.has(x)); // nobody with lines may be left out
+  const characters = cast.slice(0, MOST_CHARACTERS).map((x, i) => {
     const c = person(x);
     return { id: `c${i + 1}`, ...c, name: c.name || `Character ${i + 1}`, voice: pickVoice(brief.language, c.gender, i), seed: seedFrom(brief.seed, 'char', i), reference: null };
   });
@@ -274,13 +303,7 @@ export function normalizePlan(raw, brief, planner) {
     else if (/\b(sunset|golden hour)\b/.test(here) && !['golden hour', 'dusk'].includes(l.timeOfDay)) l.timeOfDay = 'golden hour';
     if (/\b(night|midnight)\b/.test(storyText) && l.timeOfDay === 'midday') l.timeOfDay = 'night';
   }
-  const byName = (list, name) => { // the small model also writes "Elias" for "Elias Thorne", or "the pier" for "Old pier"
-    const plain = (t) => clean(t, 80).toLowerCase().replace(/^(?:the|an?)\s+/, ''); const want = plain(name);
-    const near = want ? list.filter((x) => ` ${plain(x.name)} `.includes(` ${want} `) || ` ${want} `.includes(` ${plain(x.name)} `)) : [];
-    return list.find((x) => plain(x.name) === want) || (near.length === 1 ? near[0] : undefined);
-  };
   const most = Math.round(sceneSeconds(brief, mode) * 3.1);
-  const script = brief.script ? scriptScenes(brief, mode) : null; // the author's words stay exactly as written, whatever the model did with them
   const written = script && raw.scenes?.length ? script.map((x, i) => {
     const s = raw.scenes[i] || raw.scenes.at(-1); const names = namesIn(x); const toCamera = !names.length && !!s.line;
     return { ...s, narration: toCamera ? '' : x.narration, line: toCamera ? x.narration : undefined, dialogue: undefined, lines: names.length ? x.lines : undefined, characters: names.length ? names : s.characters };
@@ -381,10 +404,10 @@ export async function suggestPrompt(idea, llm, { fromPicture, signal, onProgress
 
 const sentence = (x) => { const t = clean(x, 700).replace(/[,;:\s]+$/, ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
 
-/** The description sent to the video model. Built from the same character, place and time records in every scene. */
 /** With a shallow depth of field, one of two people would be a blur. */
 const allSharp = (text, cast) => (cast.length === 2 ? text.replace(/(?:,\s*)?shallow depth of field/g, '') : text);
 
+/** The description sent to the video model. Built from the same character, place and time records in every scene. */
 export function videoPrompt(plan, scene, brief) {
   const camera = CAMERA_PHRASES[scene.camera] || '';
   const cast = scene.characterIds.map((id) => plan.characters.find((c) => c.id === id)).filter(Boolean);
