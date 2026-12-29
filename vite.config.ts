@@ -25,11 +25,12 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 3000,
-    allowedHosts: ['8leqho57da-3000.agent37.app', 'localhost', '127.0.0.1'],
     // In development the studio engine (npm run studio) runs on 4100. In production the engine serves this build itself.
     proxy: {
       '/api': engineProxy,
       '/media': engineProxy,
+      '/assets-media': engineProxy,
+      '/libmedia': engineProxy,
       '/preview': engineProxy,
     },
   },
